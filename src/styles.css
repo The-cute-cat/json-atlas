@@ -855,6 +855,14 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   line-height:1.55;
   overflow-wrap:anywhere;
 }
+.array-index-bracket{
+  color:var(--accent);
+  font-weight:800;
+}
+.array-index-underlined{
+  text-decoration:underline var(--accent) 2px;
+  text-underline-offset:.18em;
+}
 .node-sep{
   color:#a1a1a6;
   line-height:1.55;
@@ -1488,8 +1496,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   text-decoration-color:#ff3b30;
   text-decoration-thickness:2px;
 }
-.ed-card.hidden-field .badge,
-.ed-card.hidden-field .ed-hint{opacity:.5}
+.ed-card.hidden-field .badge{opacity:.5}
 /* 「隐藏」标签：常驻 DOM，由卡片的 hidden-field 类控制显隐 */
 .ed-hidden-tag{
   display:none;
@@ -1508,11 +1515,6 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 .ed-card.hidden-field .ed-hidden-tag{display:inline-block}
 /* 父级被隐藏时，整棵子树一起变淡（该父级下所有字段都会隐藏） */
 .ed-node:has(> .node-main > .ed-card.hidden-field) > .children{opacity:.5}
-.ed-hint{
-  color:var(--muted);
-  font-size:10px;
-  white-space:nowrap;
-}
 /* ---------- 「更多」菜单 ---------- */
 #moreMenu{
   display:none;
@@ -1544,6 +1546,22 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   white-space:nowrap;
 }
 #moreMenu button:hover{background:var(--control)}
+#modelExportBtn[hidden],#modelExportDialog [hidden]{display:none}
+#modelExportDialog{width:min(700px,calc(100vw - 32px))}
+#modelExportAdvanced{border-top:1px solid var(--line);margin:16px 0 0;padding-top:12px}
+#modelExportAdvanced summary{cursor:pointer;font-weight:600}
+.model-preview-heading{display:flex;align-items:center;justify-content:space-between;margin:18px 0 8px}
+#modelExportCopy{padding:5px 10px;border:0;border-radius:7px;background:var(--control);color:var(--text);cursor:pointer}
+#modelExportPreview{height:min(30vh,240px)}
+#modelExportName{
+  width:min(160px,50%);
+  padding:7px 10px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--surface);
+  color:var(--text);
+  font:inherit;
+}
 
 /* ---------- 浮动缩放胶囊（画布右下角，主视图 / 编辑器共用样式） ---------- */
 #zoomDock,.zoom-dock-inline{
@@ -1577,10 +1595,15 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 #zoomDock button:hover,.zoom-dock-inline button:hover{background:var(--control);color:#1d1d1f}
 #zoomDock .zoom-label,.zoom-dock-inline .zoom-label{
   width:46px;
+  border-radius:999px;
   text-align:center;
   color:var(--muted);
   font-size:11px;
   font-variant-numeric:tabular-nums;
+}
+#zoomDock button:focus-visible,.zoom-dock-inline button:focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:-2px;
 }
 
 /* 搜索框内的匹配导航 */

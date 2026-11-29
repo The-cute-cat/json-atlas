@@ -17,6 +17,7 @@ import { openUpdateCheck } from './update-dialog.js';
 import { isMacPlatform, shortcutLabel, shortcutAction, shortcutAlternativeLabel } from './shortcuts.js';
 import { MAX_FILE_BYTES, parseDocument, encodeDataPath as encodePath, normalizeDataPath as normalizePath, isHiddenDataPath } from './data.js';
 import { updateDocumentMenu, saveNativeDocument, saveDocumentCopy, guardEditedClose, desktop, readNativeFile, statNativeFile, openIndexedFile, selectNativeFiles, updateWindowTitle, connectDesktop, restartApplication } from './desktop.js';
+import { generateModel } from './model-export.js';
 
 initializeLanguage(document);
 
@@ -401,6 +402,7 @@ function syncDesignControls(){
   button.textContent = doc?.design ? t('退出设计模式') : t('设计模式');
   button.setAttribute('aria-pressed', String(!!doc?.design));
   button.disabled = !doc || (!doc.design && !canDesign(doc));
+  document.getElementById('modelExportBtn').hidden = templateEditing || !canDesign(doc);
   button.title = button.disabled && doc ? designLimitMessage() : button.textContent + '（' + shortcutText('designMode') + '）';
   const status = document.getElementById('editModeStatus');
   status.hidden = !visible && !editMode;
@@ -916,6 +918,8 @@ function activateDoc(id, designPath = null){
     previousDoc.inactiveSince = Date.now();
   }
   const changedDoc = activeDocId !== id;
+  const exportDialog = document.getElementById('modelExportDialog');
+  if(changedDoc && exportDialog.open) exportDialog.close();
   activeDocId = id;
   if(changedDoc && canvasRulesDialog.open && canvasRulesDoc !== doc) canvasRulesDialog.close();
   if(changedDoc && settingsMask.classList.contains('open')) updateTemplateStatus();
@@ -1654,13 +1658,16 @@ async function loadFile(file, sessions, job = null){
       });
       result = { kind: indexedSource.info.kind }; text = '';
     }else{
-      const bytes = file.path ? await readNativeFile(metadata.path, threshold * 1024 ** 2) : null;
+      // WebKit cannot read a File after it is passed to an inline worker.
+      const bytes = file.path
+        ? await readNativeFile(metadata.path, threshold * 1024 ** 2)
+        : await file.arrayBuffer();
       controller.signal.throwIfAborted();
-      if(bytes) source = { ...metadata, size:bytes.byteLength };
+      if(file.path) source = { ...metadata, size:bytes.byteLength };
       loadingLabel.textContent = t('正在后台解析 ') + source.name + '…';
       ({ result, text } = await parseInBackground({
-        name: source.name, size: source.size, file: file.path ? null : file,
-        bytes, keepText: !!bytes || !desktop || !!file.temporary
+        name: source.name, size: source.size, bytes, nativeFile: !!file.path,
+        keepText: !!file.path || !desktop || !!file.temporary
       }, controller.signal));
     }
     if(controller.signal.aborted) return;
@@ -2214,6 +2221,26 @@ function arrayIndexLabel(index){
   return String(settings.indexBase === 1 ? n + 1 : n);
 }
 
+function setNodeKeyLabel(element, key, isArrayItem){
+  if(!isArrayItem){
+    element.textContent = key;
+    return;
+  }
+  if(settings.underlineArrayIndexes){
+    const index = document.createElement('span');
+    index.className = 'array-index-underlined';
+    index.textContent = key;
+    element.replaceChildren(index);
+    return;
+  }
+  const open = document.createElement('span');
+  const close = document.createElement('span');
+  open.className = close.className = 'array-index-bracket';
+  open.textContent = '[';
+  close.textContent = ']';
+  element.replaceChildren(open, document.createTextNode(key), close);
+}
+
 /* 挂载子节点容器与展开逻辑：分支节点、以及「字符串型 JSON」升级后的节点共用 */
 function attachChildren(node, card, toggle, source, sourcePath, path){
   const children = document.createElement('div');
@@ -2221,7 +2248,7 @@ function attachChildren(node, card, toggle, source, sourcePath, path){
   node.appendChild(children);
 
   const doc = activeDoc();
-  const hidden = doc?.design ? undefined : getHiddenSet(doc);
+  const hidden = doc?.design ? undefined : getReadingHiddenSet(doc);
   const hiddenExact = doc?.design ? undefined : doc?.temporaryHiddenRules;
   const ensureChildren = pagedChildren(node, children, source, sourcePath, item => {
     const childPath = path.concat(item.key);
@@ -2442,7 +2469,7 @@ function createNode(key, descriptor, path, isRoot=false, isArrayItem=false, sour
 
   const keyEl = document.createElement('span');
   keyEl.className = 'node-key';
-  keyEl.textContent = key;
+  setNodeKeyLabel(keyEl, key, isArrayItem);
   node._keyEl = keyEl;
 
   if(isBranch || untyped){
@@ -2571,7 +2598,9 @@ const canvasMenu = document.getElementById('canvasMenu');
 const ctxCopyPath = document.getElementById('ctxCopyPath');
 const ctxExpandSubtreeBtn = document.getElementById('ctxExpandSubtree');
 const ctxCollapseBtn = document.getElementById('ctxCollapse');
+const ctxHideNode = document.getElementById('ctxHideNode');
 let ctxTarget = null;
+let ctxHideCtrl = false;
 
 /* 展开该节点的一级子节点 */
 async function expandOne(node, key, offset){
@@ -2625,7 +2654,9 @@ function openMenu(x, y){
     document.getElementById(id).disabled = !topic?.[action];
   }
   document.getElementById('ctxEditNode').disabled = !canEditNode(ctxTarget);
-  document.getElementById('ctxHideNode').disabled = ctxTarget.dataset.path === '$' || !!activeDoc()?.design;
+  ctxHideNode.disabled = ctxTarget.dataset.path === '$' || !!activeDoc()?.design;
+  ctxHideNode.textContent = ignoreArrayIndexesForHide(ctxHideCtrl)
+    ? t('临时隐藏节点（忽略数组下标）') : t('临时隐藏节点');
   document.getElementById('ctxEditNode').title = canEditNode(ctxTarget) ? t('修改当前工作副本中的节点值') : t('索引大文件与字符串内嵌的虚拟节点暂不支持编辑');
 
   showContextMenu(x, y);
@@ -2645,12 +2676,21 @@ function closeMenu(){
 
 window.addEventListener('resize', closeMenu);
 
-document.getElementById('ctxHideNode').addEventListener('click', () => {
+function ignoreArrayIndexesForHide(ctrl){
+  return ctxTarget?._path?.some(key => typeof key === 'number') &&
+    settings.ignoreArrayIndexesOnHide !== Boolean(ctrl);
+}
+
+ctxHideNode.addEventListener('click', event => {
   const path = ctxTarget?.dataset.path;
   closeMenu();
   const doc = activeDoc();
   if(!path || path === '$' || !doc || doc.design) return;
-  (doc.temporaryHiddenRules ??= new Set()).add(path);
+  if(ignoreArrayIndexesForHide(ctxHideCtrl || event?.ctrlKey)){
+    (doc.temporaryHiddenPatterns ??= new Set()).add(normalizePath(path));
+  }else{
+    (doc.temporaryHiddenRules ??= new Set()).add(path);
+  }
   refreshTemplateVisibility();
   showToast(t('已在当前文件临时隐藏。右键画布空白处，打开「管理隐藏规则」即可还原。'));
 });
@@ -2664,6 +2704,7 @@ tree.addEventListener('contextmenu', e => {
   const node = card.closest('.tree-node');
   if(!node) return;
   ctxTarget = node;
+  ctxHideCtrl = Boolean(e.ctrlKey);
   selectCopyNode(node);
   openMenu(e.clientX, e.clientY);
 });
@@ -2929,6 +2970,8 @@ let settings = {
   autoTemplate: true,
   defaultLevels: 0,
   indexBase: 0,              /* 数组索引编号起始值：0 基 / 1 基（仅影响显示） */
+  underlineArrayIndexes: false,
+  ignoreArrayIndexesOnHide: false,
   reopenLast: false,
   lowMemoryMode: false,
   idleReleaseMinutes: 0,
@@ -3042,6 +3085,12 @@ function getHiddenSet(doc = activeDoc()){
   return new Set(Array.isArray(template?.hidden)
     ? template.hidden.filter(path => typeof path === 'string' && path !== '$' && !doc?.maskedHiddenRules?.has(path))
     : []);
+}
+
+function getReadingHiddenSet(doc){
+  const hidden = getHiddenSet(doc);
+  for(const path of doc?.temporaryHiddenPatterns || []) hidden.add(path);
+  return hidden;
 }
 
 function refreshTemplateVisibility(){
@@ -3199,6 +3248,8 @@ const settingsBtn = document.getElementById('settingsBtn');
 const optAutoTemplate = document.getElementById('optAutoTemplate');
 const optDefaultLevels = document.getElementById('optDefaultLevels');
 const optIndexBase = document.getElementById('optIndexBase');
+const optArrayIndexStyle = document.getElementById('optArrayIndexStyle');
+const optTemporaryHideMode = document.getElementById('optTemporaryHideMode');
 const optRailStyle = document.getElementById('optRailStyle');
 const optBranchLineAction = document.getElementById('optBranchLineAction');
 const optLegacyTreeLayout = document.getElementById('optLegacyTreeLayout');
@@ -3369,21 +3420,24 @@ async function openCanvasRules(){
   status.hidden = false;
   status.textContent = t('正在匹配当前文件中的规则…');
   document.getElementById('canvasRulesFile').textContent = doc.name;
-  for(const path of doc.temporaryHiddenRules || []){
-    const row = document.createElement('li');
-    const code = document.createElement('code');
-    code.textContent = path;
-    const restore = makeRuleButton(t('还原临时隐藏'), msg`还原临时隐藏规则 ${path}`, () => {
-      if(!isCurrent()) return;
-      doc.temporaryHiddenRules.delete(path);
-      row.remove();
-      if(!status.hidden) group.hidden = !list.firstElementChild;
-      else updateRulesStatus();
-      (list.firstElementChild?.children[1] || document.getElementById('canvasRulesClose')).focus();
-      refreshTemplateVisibility();
-    });
-    row.append(code, restore);
-    list.appendChild(row);
+  for(const [rules, ignoreIndexes] of [[doc.temporaryHiddenRules, false], [doc.temporaryHiddenPatterns, true]]){
+    for(const path of rules || []){
+      const row = document.createElement('li');
+      const code = document.createElement('code');
+      const label = ignoreIndexes ? msg`${path}（忽略数组下标）` : path;
+      code.textContent = label;
+      const restore = makeRuleButton(t('还原临时隐藏'), msg`还原临时隐藏规则 ${label}`, () => {
+        if(!isCurrent()) return;
+        rules.delete(path);
+        row.remove();
+        if(!status.hidden) group.hidden = !list.firstElementChild;
+        else updateRulesStatus();
+        (list.firstElementChild?.children[1] || document.getElementById('canvasRulesClose')).focus();
+        refreshTemplateVisibility();
+      });
+      row.append(code, restore);
+      list.appendChild(row);
+    }
   }
   group.hidden = !list.firstElementChild;
   canvasRulesDialog.showModal();
@@ -3658,6 +3712,8 @@ function openSettings(){
   optAutoTemplate.checked = settings.autoTemplate;
   optDefaultLevels.value = String(settings.defaultLevels);
   optIndexBase.value = settings.indexBase === 1 ? '1' : '0';
+  optArrayIndexStyle.value = settings.underlineArrayIndexes ? 'underline' : 'brackets';
+  optTemporaryHideMode.value = settings.ignoreArrayIndexesOnHide ? 'ignore' : 'exact';
   optRailStyle.value = settings.railStyle === 'dial' ? 'dial' : 'default';
   optReopenLast.checked = settings.reopenLast;
   optLowMemoryMode.checked = settings.lowMemoryMode;
@@ -3725,7 +3781,7 @@ function flushReadingSettings(){
   if(changed('legacyTreeLayout')) applyTreeLayout(!measureValues);
   if(changed('branchLineAction')) applyBranchLineAction();
   if(measureValues) applyValueHeightSetting();
-  if(changed('indexBase')){
+  if(changed('indexBase') || changed('underlineArrayIndexes')){
     if(!rebuild) relabelArrayIndexes(tree);
     relabelArrayIndexes(editorTree);
   }
@@ -3776,12 +3832,20 @@ function relabelArrayIndexes(root){
     node._key = label;
     node.dataset.searchText =
       `${label} ${node._searchValue ?? ''}`.toLowerCase();
-    if(node._keyEl) node._keyEl.textContent = label;
+    if(node._keyEl) setNodeKeyLabel(node._keyEl, label, true);
   });
 }
 
 optIndexBase.addEventListener('change', () => {
   changeReadingSetting('indexBase', parseInt(optIndexBase.value, 10) === 1 ? 1 : 0);
+});
+
+optArrayIndexStyle.addEventListener('change', () => {
+  changeReadingSetting('underlineArrayIndexes', optArrayIndexStyle.value === 'underline');
+});
+
+optTemporaryHideMode.addEventListener('change', () => {
+  changeReadingSetting('ignoreArrayIndexesOnHide', optTemporaryHideMode.value === 'ignore');
 });
 
 /* 多文件栏样式：只切一个类，CSS 负责两套外观，文件列表本身不重建
@@ -4021,6 +4085,8 @@ settingsImportInput.addEventListener('change', () => {
         autoTemplate: !!s.autoTemplate,
         defaultLevels: parseInt(s.defaultLevels, 10) || 0,
         indexBase: parseInt(s.indexBase, 10) === 1 ? 1 : 0,
+        underlineArrayIndexes: s.underlineArrayIndexes === true,
+        ignoreArrayIndexesOnHide: s.ignoreArrayIndexesOnHide === true,
         reopenLast: !!s.reopenLast,
         lowMemoryMode: s.lowMemoryMode === true,
         idleReleaseMinutes: normalizeIdleRelease(s.idleReleaseMinutes),
@@ -4289,6 +4355,12 @@ function updateEditorCount(){
     : t('全部字段显示');
 }
 
+function syncEditorRuleVisibility(paths){
+  for(const node of editorTree.querySelectorAll('.ed-node')){
+    if(paths.has(node._templateRule)) node._setTemplateVisible(!editorHidden.has(node._templateRule));
+  }
+}
+
 /* 编辑器节点：完全复用主视图的树结构 / 卡片样式，额外挂一个勾选框 */
 function createEditorNode(key, descriptor, path, isRoot=false, isArrayItem=false, source){
   const isBranch = descriptor.type === 'object' || descriptor.type === 'array';
@@ -4300,6 +4372,7 @@ function createEditorNode(key, descriptor, path, isRoot=false, isArrayItem=false
     + (isRoot ? ' root-node' : '');
   node._path = path;                 /* 与主视图一致：序号重标要按真实下标取标签 */
   node.dataset.path = encodePath(path);
+  node._templateRule = normPath;
   node._childrenType = descriptor.type;
   node._isArrayItem = isArrayItem;   /* 数组元素：序号标签可随设置实时切换 */
 
@@ -4326,7 +4399,7 @@ function createEditorNode(key, descriptor, path, isRoot=false, isArrayItem=false
   cb.addEventListener('change', () => {
     if(cb.checked) editorHidden.delete(normPath);
     else editorHidden.add(normPath);
-    node._setTemplateVisible(cb.checked);
+    syncEditorRuleVisibility(new Set([normPath]));
     updateEditorCount();
     syncEditorVisibilityButton();
   });
@@ -4341,7 +4414,7 @@ function createEditorNode(key, descriptor, path, isRoot=false, isArrayItem=false
 
   const keyEl = document.createElement('span');
   keyEl.className = 'node-key';
-  keyEl.textContent = key;
+  setNodeKeyLabel(keyEl, key, isArrayItem);
   card.appendChild(keyEl);
   node._keyEl = keyEl;
 
@@ -4351,12 +4424,6 @@ function createEditorNode(key, descriptor, path, isRoot=false, isArrayItem=false
     badge.textContent = `${descriptor.type === 'array' ? 'Array' : 'Object'} · ${descriptor.childCount}`;
     card.appendChild(badge);
 
-    if(descriptor.type === 'array'){
-      const hint = document.createElement('span');
-      hint.className = 'ed-hint';
-      hint.textContent = t('仅第一项结构');
-      card.appendChild(hint);
-    }
   }else{
     const typeEl = document.createElement('span');
     typeEl.className = 'badge';
@@ -4381,7 +4448,7 @@ function createEditorNode(key, descriptor, path, isRoot=false, isArrayItem=false
 
     const ensureChildren = pagedChildren(node, children, source, descriptor.path, item =>
       createEditorNode(item.arrayItem ? arrayIndexLabel(item.key) : String(item.key), item,
-        path.concat(item.key), false, item.arrayItem, source), updateEditorVirtualization, true);
+        path.concat(item.key), false, item.arrayItem, source), updateEditorVirtualization);
 
     const toggleNode = e => {
       e.stopPropagation();
@@ -4412,8 +4479,8 @@ function editorCollapseAll(){
 
 editorBtn.addEventListener('click', () => { closeMoreMenu(); openEditor(); });
 editorClose.addEventListener('click', () => { closeEditor(true); document.getElementById('moreBtn').focus(); });
-editorZoomInBtn.addEventListener('click', () => editorView.zoomAt(1.12));
-editorZoomOutBtn.addEventListener('click', () => editorView.zoomAt(0.89));
+editorZoomInBtn.addEventListener('click', () => editorView.stepZoom(1.12));
+editorZoomOutBtn.addEventListener('click', () => editorView.stepZoom(0.89));
 
 editorSaveBtn.addEventListener('click', () => {
   if(!templateEditing) return;
@@ -4523,6 +4590,7 @@ function resetEditorSearch(){
 async function scanEditorKeys(source, matcher, signal){
   const root = source.getRoot();
   const results = [];
+  const matchedRules = new Set();
   const pending = [{node:root, offset:0}];
   let visited = 0;
   let pages = 0;
@@ -4532,12 +4600,16 @@ async function scanEditorKeys(source, matcher, signal){
     if(offset === 0 && node.path.length){
       if(++visited > 50000) return {results, limited:true};
       if(typeof node.key === 'string' && matcher.test(node.key)){
-        if(results.length === 1000) return {results, limited:true};
-        results.push(node.path);
+        const rule = normalizePath(encodePath(node.path));
+        if(!matchedRules.has(rule)){
+          if(results.length === 1000) return {results, limited:true};
+          matchedRules.add(rule);
+          results.push(node.path);
+        }
       }
     }
     if(node.type !== 'array' && node.type !== 'object') continue;
-    const page = await source.getChildren(node.path, {offset, firstArrayOnly:true, signal, cache:false});
+    const page = await source.getChildren(node.path, {offset, signal, cache:false});
     if(page.end > offset && page.end < page.total) pending.push({node, offset:page.end});
     for(let index = page.items.length - 1; index >= 0; index--){
       pending.push({node:page.items[index], offset:0});
@@ -4624,10 +4696,7 @@ editorVisibilityBtn.addEventListener('click', () => {
     if(show) editorHidden.delete(path);
     else editorHidden.add(path);
   }
-  for(const node of editorTree.querySelectorAll('.ed-node')){
-    const path = normalizePath(encodePath(node._path));
-    if(editorHitRules.has(path)) node._setTemplateVisible(show);
-  }
+  syncEditorRuleVisibility(editorHitRules);
   updateEditorCount();
   syncEditorVisibilityButton();
   showToast(msg`已${show ? t('显示') : t('隐藏')} ${editorHitRules.size} 条匹配规则`);
@@ -4862,6 +4931,233 @@ const moreMenu = document.getElementById('moreMenu');
 function openMoreMenu(){ moreMenu.classList.add('open'); }
 function closeMoreMenu(){ moreMenu.classList.remove('open'); }
 
+const modelExportDialog = document.getElementById('modelExportDialog');
+const modelExportLanguage = document.getElementById('modelExportLanguage');
+const modelExportName = document.getElementById('modelExportName');
+const modelExportBoolean = document.getElementById('modelExportBoolean');
+const modelExportSave = document.getElementById('modelExportSave');
+const modelExportCancel = document.getElementById('modelExportCancel');
+const modelExportError = document.getElementById('modelExportError');
+let modelExportDoc;
+let modelPreviewController, modelPreviewTimer, modelPreviewResult;
+const modelPreviewLimit = 80_000;
+const modelExportPreview = document.getElementById('modelExportPreview');
+const modelExportCopy = document.getElementById('modelExportCopy');
+const modelExportOptions = {
+  java:[
+    ['javaStyle','代码风格', [['pojo','普通 POJO'], ['lombok','Lombok'], ['record','Record']]],
+    ['javaNumbers','数值类型', [['primitive','原始类型'], ['boxed','包装类型'], ['decimal','BigDecimal']]],
+    ['javaIgnoreUnknown','忽略未知字段'], ['javaSerializable','实现 Serializable'],
+    ['timeTypes','时间类型', [['','保留字符串'], ['instant','LocalDate / Instant'], ['offset','LocalDate / OffsetDateTime']]]
+  ],
+  kotlin:[['kotlinJackson','使用 Jackson'], ['kotlinRequired','要求提供所有字段'], ['stringEnums','导出字符串枚举']],
+  typescript:[['zod','生成 Zod 校验模式'], ['readonly','生成只读属性和数组'], ['missingNullable','允许缺失字段为 null'], ['literals','将枚举候选导出为字面量联合']],
+  csharp:[['csharpNewtonsoft','使用 Newtonsoft.Json'], ['csharpRecord','生成 record'], ['csharpRequired','标记必填字段'], ['csharpDecimal','使用 decimal 表示小数'], ['stringEnums','导出字符串枚举']],
+  python:[['pythonDataclass','使用 dataclass'], ['pythonStrict','拒绝未知字段'], ['pythonAliases','序列化时使用原始键名'], ['pythonFuture','延迟求值类型注解'], ['stringEnums','导出字符串枚举']],
+  go:[['goPackage','Go 包名','models'], ['goOmit','省略空的可选字段'], ['goNumericString','将数值序列化为字符串'], ['goYaml','添加 yaml 标签'], ['goDb','添加 db 标签'], ['goValidate','添加 validate 标签'], ['goMapstructure','添加 mapstructure 标签'], ['timeTypes','使用 time.Time 表示带时区的时间'], ['stringEnums','导出字符串枚举']],
+  rust:[['rustNaming','字段命名策略', [['original','保持原样'], ['camelCase','camelCase'], ['snake_case','snake_case'], ['kebab-case','kebab-case']]],
+    ['rustOmit','省略空的可选字段'], ['rustDeny','拒绝未知字段'], ['rustPartialEq','派生 PartialEq'], ['rustHash','派生 Hash（类型兼容时）'], ['rustDefault','派生 Default'], ['timeTypes','使用 chrono 时间类型'], ['stringEnums','导出字符串枚举']]
+};
+const modelExportValues = Object.create(null);
+const modelOptionControls = new Map();
+const modelExportHints = {
+  java:'生成 Jackson 注解。可选 Lombok，也可生成普通 getter 和 setter。',
+  kotlin:'生成 kotlinx.serialization 注解。',
+  typescript:'生成 TypeScript 类型声明。',
+  csharp:'生成 System.Text.Json 注解。',
+  python:'生成 Pydantic v2 模型。',
+  go:'生成兼容 encoding/json 的结构体。',
+  rust:'生成 Serde 派生和字段注解。'
+};
+function syncModelExportOptions(){
+  const language = modelExportLanguage.value;
+  const values = modelExportValues[language] ??= Object.create(null);
+  document.getElementById('modelExportJava').hidden = language !== 'java';
+  document.getElementById('modelExportKotlin').hidden = language !== 'kotlin';
+  document.getElementById('modelExportTypeScript').hidden = language !== 'typescript';
+  const group = document.getElementById('modelExportLanguageOptions');
+  group.replaceChildren();
+  modelOptionControls.clear();
+  for(const [key, label, choices] of modelExportOptions[language] || []){
+    const row = document.createElement('label');
+    row.className = 'edit-type-row';
+    const caption = document.createElement('span');
+    caption.textContent = t(label);
+    const control = document.createElement(Array.isArray(choices) ? 'select' : 'input');
+    if(Array.isArray(choices)){
+      for(const [value, text] of choices){
+        const item = document.createElement('option');
+        item.value = value;
+        item.textContent = t(text);
+        control.appendChild(item);
+      }
+      control.value = values[key] ?? choices[0][0];
+    }else if(typeof choices === 'string'){
+      control.type = 'text';
+      control.value = values[key] ?? choices;
+    }else{
+      control.type = 'checkbox';
+      control.checked = values[key] ?? false;
+    }
+    control.addEventListener('change', () => {
+      values[key] = control.type === 'checkbox' ? control.checked : control.value;
+      syncModelExportDependencies();
+      queueModelPreview();
+    });
+    modelOptionControls.set(key, control);
+    row.append(caption, control);
+    group.appendChild(row);
+  }
+  syncModelExportDependencies();
+}
+function syncModelExportDependencies(){
+  const language = modelExportLanguage.value;
+  const get = key => modelExportValues[language]?.[key];
+  document.getElementById('modelExportAlias').disabled = language !== 'typescript' || get('zod') === true;
+  for(const key of ['pythonStrict','pythonAliases']){
+    const control = modelOptionControls.get(key);
+    if(control) control.disabled = get('pythonDataclass') === true;
+  }
+  const hints = [modelExportHints[language]];
+  if(get('pythonDataclass')) hints[0] = 'dataclass 通过字段元数据保留原始键名。';
+  if(get('pythonAliases') && !get('pythonDataclass')) hints.push('按原始键名序列化需要 Pydantic 2.11+。');
+  if(get('kotlinJackson')) hints[0] = '使用 Jackson Kotlin 模块。';
+  if(get('javaStyle') === 'record') hints[0] = 'Record 需要 JDK 17 和支持 Record 的 Jackson。';
+  if(language === 'java' && get('timeTypes')) hints.push('Jackson 需要 JavaTimeModule。');
+  if(get('csharpNewtonsoft')) hints[0] = '使用 Newtonsoft.Json。';
+  if(language === 'csharp' && get('stringEnums') && !get('csharpNewtonsoft')) hints.push('System.Text.Json 的字符串枚举需要 .NET 9+。');
+  if(get('zod')) hints[0] = '运行时校验需要 Zod 4。';
+  if(language === 'rust' && get('timeTypes')) hints.push('chrono 需要启用 serde 功能。');
+  document.getElementById('modelExportHint').textContent = hints.map(text => t(text)).join(' ');
+}
+function readModelExportOptions(){
+  const language = modelExportLanguage.value;
+  const options = Object.fromEntries([...modelOptionControls].filter(([,control]) => !control.disabled)
+    .map(([key, control]) => [key, control.type === 'checkbox' ? control.checked : control.value]));
+  return {...options, language, className:modelExportName.value,
+    booleanNaming:modelExportBoolean.value,
+    mutable:document.getElementById('modelExportMutable').checked,
+    typeAlias:document.getElementById('modelExportAlias').checked,
+    enumCandidates:document.getElementById('modelExportEnums').checked,
+    dateCandidates:document.getElementById('modelExportDates').checked};
+}
+function showModelPreviewError(error){
+  modelExportError.textContent = error.message || String(error);
+  modelExportError.hidden = false;
+}
+function stopModelPreview(){
+  clearTimeout(modelPreviewTimer);
+  modelPreviewController?.abort();
+  modelPreviewController = null;
+}
+function queueModelPreview(){
+  stopModelPreview();
+  modelPreviewResult = null;
+  modelExportPreview.value = '';
+  document.getElementById('modelExportTruncated').hidden = true;
+  modelExportCopy.disabled = true;
+  modelExportError.hidden = true;
+  document.getElementById('modelExportDiagnostics').textContent = '';
+  document.getElementById('modelExportWarnings').textContent = '';
+  modelPreviewTimer = setTimeout(() => {
+    if(modelExportDialog.open && !modelExportSave.disabled) void renderModelPreview().catch(() => {});
+  }, 120);
+}
+async function renderModelPreview(){
+  stopModelPreview();
+  const doc = modelExportDoc, options = readModelExportOptions();
+  const key = JSON.stringify(options);
+  if(modelPreviewResult?.key === key && modelPreviewResult.source === doc.parsed) return modelPreviewResult.model;
+  const source = doc.parsed;
+  const controller = new AbortController();
+  modelPreviewController = controller;
+  try{
+    if(doc.ideError) throw new Error(t('请先修正 JSON 语法，再导出。'));
+    const model = typeof Worker === 'function' && typeof doc.text === 'string'
+      ? (await parseInBackground({text:doc.text, modelExport:options}, controller.signal)).model
+      : generateModel(source, options);
+    controller.signal.throwIfAborted();
+    if(doc !== activeDoc() || source !== doc.parsed || !modelExportDialog.open) throw new DOMException('Model export closed', 'AbortError');
+    modelPreviewResult = {key, source, model};
+    const truncated = model.text.length > modelPreviewLimit;
+    modelExportPreview.value = truncated ? model.text.slice(0, modelPreviewLimit) : model.text;
+    document.getElementById('modelExportTruncated').hidden = !truncated;
+    modelExportCopy.disabled = false;
+    const {enums, dates} = model.diagnostics;
+    document.getElementById('modelExportDiagnostics').textContent = [
+      options.enumCandidates && msg`枚举候选 ${enums.length} 项` + (enums.length ? ' · ' + enums.slice(0, 8).join(', ') : ''),
+      options.dateCandidates && msg`日期与时间候选 ${dates.length} 项` + (dates.length ? ' · ' + dates.slice(0, 8).join(', ') : '')
+    ].filter(Boolean).join('\n');
+    document.getElementById('modelExportWarnings').textContent = model.warnings.join(' ');
+    return model;
+  }catch(error){
+    if(error.name !== 'AbortError') showModelPreviewError(error);
+    throw error;
+  }finally{
+    if(modelPreviewController === controller) modelPreviewController = null;
+  }
+}
+modelExportLanguage.addEventListener('change', () => { syncModelExportOptions(); queueModelPreview(); });
+modelExportName.addEventListener('input', queueModelPreview);
+for(const id of ['modelExportBoolean','modelExportMutable','modelExportAlias','modelExportEnums','modelExportDates']){
+  document.getElementById(id).addEventListener('change', queueModelPreview);
+}
+modelExportCopy.addEventListener('click', async () => {
+  if(modelPreviewResult && await copyText(modelPreviewResult.model.text)) showToast(t('代码已复制'));
+});
+document.getElementById('modelExportBtn').addEventListener('click', () => {
+  const doc = activeDoc();
+  if(!canDesign(doc) || templateEditing) return;
+  closeMoreMenu();
+  modelExportDoc = doc;
+  modelExportName.value = doc.name.replace(/\.[^.]+$/, '');
+  const value = doc.parsed;
+  document.getElementById('modelExportSample').textContent = Array.isArray(value)
+    ? msg`数组 · 完整采样 ${value.length} 项` : t('根据完整 JSON 文档推断');
+  modelExportError.hidden = true;
+  syncModelExportOptions();
+  modelExportDialog.showModal();
+  queueModelPreview();
+});
+modelExportCancel.addEventListener('click', () => modelExportDialog.close());
+modelExportDialog.addEventListener('close', () => {
+  if(modelExportDialog.open) return;
+  stopModelPreview();
+  modelExportDoc = modelPreviewResult = null;
+  modelExportPreview.value = '';
+});
+modelExportDialog.addEventListener('cancel', event => {
+  if(modelExportSave.disabled) event.preventDefault();
+});
+document.getElementById('modelExportForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const doc = activeDoc();
+  if(doc !== modelExportDoc || !canDesign(doc) || modelExportSave.disabled) return;
+  modelExportError.hidden = true;
+  modelExportSave.disabled = modelExportCancel.disabled = true;
+  try{
+    const {name, extension, text} = await renderModelPreview();
+    const filename = `${name}.${extension}`;
+    if(desktop){
+      const path = await saveDocumentCopy(filename, text, doc.path || null, docs.map(item => item.path).filter(Boolean), extension);
+      if(!path) return;
+    }else{
+      const url = URL.createObjectURL(new Blob([text], {type:'text/plain;charset=utf-8'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+    modelExportDialog.close();
+    showToast(t('数据类已导出'));
+  }catch(error){
+    if(error.name !== 'AbortError') showModelPreviewError(error);
+  }finally{
+    modelExportSave.disabled = modelExportCancel.disabled = false;
+  }
+});
+
 moreBtn.addEventListener('click', e => {
   e.stopPropagation();
   moreMenu.classList.contains('open') ? closeMoreMenu() : openMoreMenu();
@@ -4998,7 +5294,7 @@ viewport.addEventListener('blur', () => { vimPrefix = null; });
 document.addEventListener('pointerdown', () => { vimPrefix = null; });
 document.addEventListener('keydown', e => {
   if(['valueEditDialog','designTopicDialog','discardEditDialog','deleteTopicDialog','saveConflictDialog'].some(id => document.getElementById(id).open)) return;
-  if(languageRestartDialog.open || canvasRulesDialog.open || document.getElementById('aboutDialog').open || document.getElementById('updateDialog').open) return;
+  if(modelExportDialog.open || languageRestartDialog.open || canvasRulesDialog.open || document.getElementById('aboutDialog').open || document.getElementById('updateDialog').open) return;
   if(e.isComposing || e.getModifierState?.('AltGraph')) { vimPrefix = null; return; }
   const overlayOpen = ['settingsMask','modalMask'].some(id => document.getElementById(id).classList.contains('open'));
   if(e.key !== 'Escape' && overlayOpen) { vimPrefix = null; return; }
@@ -5327,7 +5623,7 @@ async function searchTree(query){
   let result;
   try{ result = await source.search(q, {
     rootLabel: currentRootLabel, indexBase: settings.indexBase,
-    hidden: applyHiddenRules ? getHiddenSet(doc) : undefined,
+    hidden: applyHiddenRules ? getReadingHiddenSet(doc) : undefined,
     hiddenExact: applyHiddenRules && doc.temporaryHiddenRules?.size ? new Set(doc.temporaryHiddenRules) : undefined,
     ...searchOptions,
     ...(ideActive ? {textLines:true, scopePath:null} : {}),
@@ -5427,19 +5723,34 @@ function createCanvasView(viewportEl, worldEl, labelEl, onChange){
     if(onChange) onChange(state);
   }
 
-  function zoomAt(factor, cx, cy){
-    const rect = viewportEl.getBoundingClientRect();
-    if(cx === undefined){ cx = rect.width / 2; cy = rect.height / 2; }
+  function zoomTo(scale, cx, cy){
+    const next = clamp(scale, MIN_SCALE, MAX_SCALE);
+    if(next === state.scale) return;
+    if(cx === undefined){
+      const rect = viewportEl.getBoundingClientRect();
+      cx = rect.width / 2; cy = rect.height / 2;
+    }
 
     const wx = (cx - state.x) / state.scale;
     const wy = (cy - state.y) / state.scale;
-    const next = clamp(state.scale * factor, MIN_SCALE, MAX_SCALE);
 
     state.x = cx - wx * next;
     state.y = cy - wy * next;
     state.scale = next;
     apply();
   }
+
+  function zoomAt(factor, cx, cy){
+    zoomTo(state.scale * factor, cx, cy);
+  }
+
+  function stepZoom(factor){
+    const next = state.scale * factor;
+    const crossesDefault = (state.scale < 1 && next > 1) || (state.scale > 1 && next < 1);
+    zoomTo(crossesDefault ? 1 : next);
+  }
+
+  labelEl.addEventListener('click', () => zoomTo(1));
 
   function reset(){
     state.x = 18;
@@ -5492,7 +5803,7 @@ function createCanvasView(viewportEl, worldEl, labelEl, onChange){
     }
   }, {passive:false});
 
-  return { state, apply, zoomAt, reset };
+  return { state, apply, zoomAt, stepZoom, reset };
 }
 
 /* 主视图画布实例 */
@@ -5504,8 +5815,8 @@ function onMainViewChange(state){
   scheduleSessionSave();
 }
 
-zoomInBtn.addEventListener('click', () => mainView.zoomAt(1.12));
-zoomOutBtn.addEventListener('click', () => mainView.zoomAt(0.89));
+zoomInBtn.addEventListener('click', () => mainView.stepZoom(1.12));
+zoomOutBtn.addEventListener('click', () => mainView.stepZoom(0.89));
 resetViewBtn.addEventListener('click', () => templateEditing ? editorView.reset() : resetView());
 
 function zoomAtCenter(factor){ mainView.zoomAt(factor); }

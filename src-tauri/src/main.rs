@@ -260,6 +260,7 @@ async fn save_document_copy(
     text: String,
     original_path: Option<String>,
     protected_paths: Vec<String>,
+    code_extension: Option<String>,
 ) -> Result<Option<String>, NativeError> {
     use tauri_plugin_dialog::DialogExt;
     if text.len() as u64 > documents::MAX_FILE_BYTES {
@@ -270,13 +271,18 @@ async fn save_document_copy(
     }
     let name = documents::copy_name(&name);
     tauri::async_runtime::spawn_blocking(move || {
-        let file = app
+        let dialog = app
             .dialog()
             .file()
             .set_parent(&window)
-            .set_file_name(&name)
-            .add_filter("JSON / JSONL", &["json", "jsonl", "ndjson", "jsonlines"])
-            .blocking_save_file();
+            .set_file_name(&name);
+        let dialog = match code_extension.as_deref() {
+            Some(extension @ ("java" | "kt" | "ts" | "cs" | "py" | "go" | "rs")) => {
+                dialog.add_filter("Source code", &[extension])
+            }
+            _ => dialog.add_filter("JSON / JSONL", &["json", "jsonl", "ndjson", "jsonlines"]),
+        };
+        let file = dialog.blocking_save_file();
         let Some(file) = file else { return Ok(None) };
         let path = file.into_path().map_err(|e| e.to_string())?;
         documents::validate_local_path(&path.to_string_lossy())?;

@@ -40,7 +40,8 @@ export const readNativeFile = (path, maxBytes) => invokeDocument('read_document'
 export const selectNativeFiles = () => invokeDocument('select_documents');
 export const restartApplication = () => invoke('restart_application');
 export const openReleasePage = () => invoke('open_release_page');
-export const saveDocumentCopy = (name, text, originalPath, protectedPaths = []) => invokeDocument('save_document_copy', { name, text, originalPath, protectedPaths });
+export const saveDocumentCopy = (name, text, originalPath, protectedPaths = [], codeExtension) =>
+  invokeDocument('save_document_copy', { name, text, originalPath, protectedPaths, codeExtension });
 export const saveNativeDocument = (path, text, expectedText) => invokeDocument('save_document', { path, text, expectedText });
 export async function guardEditedClose(hasChanges, confirmDiscard, saveSession) {
   await getCurrentWebviewWindow().onCloseRequested(async event => {

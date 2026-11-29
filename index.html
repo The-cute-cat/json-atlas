@@ -81,6 +81,7 @@
         <button id="formatIdeBtn" disabled title="格式化文档">格式化文档</button>
         <div class="ctx-sep"></div>
       </div>
+      <button id="modelExportBtn" type="button" hidden>导出数据类…</button>
       <button id="recordTemplateBtn" title="以当前展开状态为模板">记录当前展开为模板</button>
       <button id="editorBtn" title="编辑模板：显示/隐藏字段">模板编辑…</button>
       <div class="ctx-sep"></div>
@@ -103,7 +104,7 @@
         </div>
         <div id="zoomDock">
           <button id="zoomOutBtn" title="缩小">−</button>
-          <span id="zoomLabel" class="zoom-label">100%</span>
+          <button id="zoomLabel" class="zoom-label" type="button" title="恢复缩放至 100%">100%</button>
           <button id="zoomInBtn" title="放大">＋</button>
         </div>
         <div id="designDock" role="group" aria-label="主题编辑" hidden>
@@ -119,7 +120,7 @@
         <div id="editorWorld" class="world"><div id="editorTree" class="tree"></div></div>
         <div id="editorZoomDock" class="zoom-dock-inline">
           <button id="editorZoomOutBtn" title="缩小">−</button>
-          <span id="editorZoomLabel" class="zoom-label">100%</span>
+          <button id="editorZoomLabel" class="zoom-label" type="button" title="恢复缩放至 100%">100%</button>
           <button id="editorZoomInBtn" title="放大">＋</button>
         </div>
       </main>
@@ -179,6 +180,60 @@
     <button id="languageRestartLater" type="button" autofocus>稍后</button>
     <button id="languageRestartNow" type="button"></button>
   </div>
+</dialog>
+<dialog id="modelExportDialog" class="value-edit-dialog" aria-labelledby="modelExportTitle">
+  <h2 id="modelExportTitle">导出数据类</h2>
+  <form id="modelExportForm">
+    <div class="edit-type-row">
+      <label for="modelExportLanguage">编程语言</label>
+      <select id="modelExportLanguage" aria-describedby="modelExportHint">
+        <option value="java">Java</option>
+        <option value="kotlin">Kotlin</option>
+        <option value="typescript">TypeScript</option>
+        <option value="csharp">C#</option>
+        <option value="python">Python</option>
+        <option value="go">Go</option>
+        <option value="rust">Rust</option>
+      </select>
+    </div>
+    <div class="edit-type-row">
+      <label for="modelExportName">根类型名称</label>
+      <input id="modelExportName" type="text" maxlength="96" autocomplete="off" />
+    </div>
+    <div id="modelExportJava">
+      <div class="edit-type-row">
+        <label for="modelExportBoolean">Java 布尔字段的 is 前缀</label>
+        <select id="modelExportBoolean">
+          <option value="preserve">保留原字段命名</option>
+          <option value="strip">去掉 is 前缀</option>
+          <option value="prefix">加上 is 前缀</option>
+        </select>
+      </div>
+    </div>
+    <label class="edit-type-row" id="modelExportKotlin" hidden><span>使用可变属性（var）</span><input id="modelExportMutable" type="checkbox" /></label>
+    <label class="edit-type-row" id="modelExportTypeScript" hidden><span>使用 type 代替 interface</span><input id="modelExportAlias" type="checkbox" /></label>
+    <div id="modelExportLanguageOptions"></div>
+    <p id="modelExportSample" class="s-hint"></p>
+    <details id="modelExportAdvanced">
+      <summary>高级推断选项</summary>
+      <label class="edit-type-row"><span>识别字符串枚举候选</span><input id="modelExportEnums" type="checkbox" /></label>
+      <label class="edit-type-row"><span>识别日期与时间候选</span><input id="modelExportDates" type="checkbox" /></label>
+      <p id="modelExportDiagnostics" class="s-hint" role="status"></p>
+    </details>
+    <div class="model-preview-heading">
+      <label for="modelExportPreview">代码预览</label>
+      <button id="modelExportCopy" type="button">复制代码</button>
+    </div>
+    <textarea id="modelExportPreview" readonly spellcheck="false" aria-describedby="modelExportHint"></textarea>
+    <p id="modelExportTruncated" class="s-hint" hidden>预览仅显示开头，复制和导出仍包含完整代码。</p>
+    <p id="modelExportHint" class="s-hint"></p>
+    <p id="modelExportWarnings" class="s-hint" role="status"></p>
+    <p id="modelExportError" class="search-error" role="alert" hidden></p>
+    <div class="edit-actions">
+      <button id="modelExportCancel" type="button">取消</button>
+      <button id="modelExportSave" type="submit">导出</button>
+    </div>
+  </form>
 </dialog>
 <dialog id="saveConflictDialog" class="value-edit-dialog" aria-labelledby="saveConflictTitle">
   <h2 id="saveConflictTitle">原文件已被其他程序修改</h2>
@@ -332,11 +387,28 @@
             <div class="settings-row">
               <div>
                 <label class="s-label" for="optIndexBase">数组编号起点</label>
-                <div class="s-hint">选择数组条目显示为 0、1、2… 或 1、2、3…。仅改变阅读编号，路径中的真实下标仍从 0 开始。</div>
+                <div class="s-hint">选择数组的显示编号从 0 或 1 开始。路径中的真实下标始终从 0 开始。</div>
               </div>
               <select id="optIndexBase">
                 <option value="0">从 0 开始</option>
                 <option value="1">从 1 开始</option>
+              </select>
+            </div>
+            <div class="settings-row">
+              <label class="s-label" for="optArrayIndexStyle">数组下标样式</label>
+              <select id="optArrayIndexStyle">
+                <option value="brackets">高亮方括号</option>
+                <option value="underline">数字下划线</option>
+              </select>
+            </div>
+            <div class="settings-row">
+              <div>
+                <label class="s-label" for="optTemporaryHideMode">临时隐藏方式</label>
+                <div class="s-hint" id="temporaryHideModeHint">按住 Ctrl 右键节点可临时切换方式。忽略数组下标时，匹配路径的节点会一起隐藏。</div>
+              </div>
+              <select id="optTemporaryHideMode" aria-describedby="temporaryHideModeHint">
+                <option value="exact">精准匹配路径</option>
+                <option value="ignore">忽略数组下标</option>
               </select>
             </div>
           </section>

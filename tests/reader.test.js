@@ -16,6 +16,7 @@ import { ideModel, renderIde, normalizeViewMode, parseIdeText, formatIdeText, id
 import { normalizeTheme, watchTheme } from '../src/theme.js';
 import { installTooltips } from '../src/tooltips.js';
 import { isMacPlatform, shortcutLabel, shortcutAction, shortcutAlternativeLabel } from '../src/shortcuts.js';
+import { generateModel } from '../src/model-export.js';
 
 test.before(() => setLanguage('zh-CN'));
 
@@ -120,12 +121,12 @@ function reader(storage = new Map(), native = {}) {
     MAX_FILE_BYTES, MAX_RENDERED_CHILDREN, PAGE_SIZE, searchData, parseDocument, MemoryDataSource, sharedPageCache, normalizeThreshold, needsIndex, AbortController, ViewportWindow, NodeBudget,
     valueAt, replaceValue, editObjectTopic, parseEdit, serializeDocument, ideModel, renderIde, normalizeViewMode, parseIdeText, formatIdeText, ideTextLines, ideProjection, ideRawOffset, ideProjectedEdit, normalizeTheme, watchTheme,
     encodePath: encodeDataPath, normalizePath: normalizeDataPath, isHiddenDataPath, compileSearch,
-    console, Blob, File, manifest, isMacPlatform, shortcutLabel, shortcutAction, shortcutAlternativeLabel, installTooltips, ...native
+    console, Blob, File, manifest, isMacPlatform, shortcutLabel, shortcutAction, shortcutAlternativeLabel, installTooltips, generateModel, ...native
   };
   const api = runInNewContext(pagingSource + '\n' + source + `
     ;({ buildDoc, resolveDoc, activateDoc, collectSession, saveSession, expandByPaths, expandLevels, expandOne, positionFindPanel,
       beginNodeEdit, applyNodeEdit, applyIdeChange, toggleIdeFold, handleIdeInput, formatIde, openEditor, relabelArrayIndexes, searchTree, nodeContentText, closeDoc, loadFile, openPaths, showNodeLimit, collapseAll, updateVirtualization, saveCurrentDocument,
-      openPastedText, selectCopyNode, releaseIdleDocuments, checkOpenFilePaths,
+      openPastedText, selectCopyNode, releaseIdleDocuments, checkOpenFilePaths, searchEditorKeys,
       allDocs: () => docs,
       add: doc => docs.push(doc), configure: value => Object.assign(settings, value),
       setTemplate: value => { template = value; }, template: () => template,
@@ -437,6 +438,35 @@ test('language changes prompt for a desktop restart and respect unsaved edits', 
   elements.get('discardEditConfirm').click();
   await confirmed;
   assert.equal(restarts, 1);
+});
+
+test('the model export menu saves code using the active designable JSON document', async () => {
+  const exports = [];
+  const {api, elements} = reader(new Map(), {
+    desktop:true, guardEditedClose:async()=>{}, updateDocumentMenu(){},
+    saveDocumentCopy:async (...args) => { exports.push(args); return 'D:/Account.java'; }
+  });
+  const doc = api.buildDoc('{"is_enabled":true}', 'account.json', 19);
+  doc.path = 'D:/account.json';
+  api.add(doc);
+  api.activateDoc(doc.id);
+  const language = elements.get('modelExportLanguage');
+  language.value = 'java';
+  const button = elements.get('modelExportBtn');
+  assert.equal(button.hidden, false);
+  button.click();
+  assert.equal(elements.get('modelExportDialog').open, true);
+  elements.get('modelExportBoolean').value = 'strip';
+  await elements.get('modelExportForm').listeners.get('submit')({preventDefault(){}});
+  assert.equal(exports.length, 1);
+  const [name, source, original, protectedPaths, extension] = exports[0];
+  assert.equal(name, 'Account.java');
+  assert.match(source, /private boolean enabled/);
+  assert.equal(source, elements.get('modelExportPreview').value);
+  assert.equal(original, doc.path);
+  assert.deepEqual(Array.from(protectedPaths), [doc.path]);
+  assert.equal(extension, 'java');
+  assert.equal(elements.get('modelExportDialog').open, false);
 });
 
 test('language changes in the browser offer to refresh the page', async () => {
@@ -984,6 +1014,34 @@ test('inactive errors and skipped JSONL rows remain marked, including empty file
   assert.equal(elements.get('docError').querySelectorAll('.doc-error-actions')[0].children.length, 1);
 });
 
+test('both canvas zoom controls stop at 100% and the percentage restores zoom around the center', () => {
+  const { elements } = reader();
+  for(const prefix of ['', 'editor']){
+    const element = name => elements.get(prefix ? prefix + name[0].toUpperCase() + name.slice(1) : name);
+    const viewport = element('viewport');
+    const label = element('zoomLabel');
+    viewport.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 400 });
+    viewport.listeners.get('wheel')({ ctrlKey: true, deltaY: 1, clientX: 50, clientY: 50, preventDefault() {} });
+    assert.equal(label.textContent, '90%');
+    element('zoomInBtn').click();
+    assert.equal(label.textContent, '100%');
+    element('zoomInBtn').click();
+    assert.equal(label.textContent, '112%');
+    element('zoomOutBtn').click();
+    assert.equal(label.textContent, '100%');
+
+    const worldAtCenter = () => {
+      const [, x, y, scale] = element('world').style.transform.match(/translate\((.+)px, (.+)px\) scale\((.+)\)/).map(Number);
+      return [(300 - x) / scale, (200 - y) / scale];
+    };
+    element('zoomOutBtn').click();
+    const before = worldAtCenter();
+    label.click();
+    assert.equal(label.textContent, '100%');
+    assert.ok(worldAtCenter().every((value, index) => Math.abs(value - before[index]) < 1e-9));
+  }
+});
+
 test('a collapsed root preserves its saved pan and zoom instead of applying default expansion', async () => {
   const { api, elements, flush } = reader();
   api.configure({ defaultLevels: 3 });
@@ -1169,6 +1227,63 @@ test('structure templates still normalize array items and expand only the first 
   assert.equal(JSON.stringify(expanded), JSON.stringify(['$', '$[0]', '$[0].detail']));
 });
 
+test('Ctrl switches temporary hiding mode and both rules can be restored separately', async () => {
+  const {api, elements, flush, storage} = reader();
+  const text = JSON.stringify({items: [
+    {detail: [{value: 'needle'}, {value: 'needle'}]},
+    {detail: [{value: 'needle'}, {value: 'needle'}]}
+  ], '[0]': {value: 'needle'}});
+  const doc = api.buildDoc(text, 'data.json', text.length);
+  api.add(doc); api.activateDoc(doc.id); await flush();
+  const tree = elements.get('tree');
+  const paths = ['$', '$.items', '$.items[0]', '$.items[0].detail', '$.items[0].detail[0]',
+    '$.items[1]', '$.items[1].detail', '$.items[1].detail[1]', '$["[0]"]'];
+  await api.expandByPaths(paths, {exact:true});
+  const find = path => tree.querySelectorAll('.tree-node').find(node => node.dataset.path === path);
+  const menu = (target, ctrlKey = false) => ({
+    target, ctrlKey, clientX:30, clientY:45, preventDefault(){}, stopPropagation(){}
+  });
+  const hide = (path, ctrlKey = false) => {
+    const node = find(path);
+    assert.ok(node);
+    tree.listeners.get('contextmenu')(menu({closest:()=>({closest:()=>node})}, ctrlKey));
+    elements.get('ctxHideNode').click();
+  };
+  const hideMode = elements.get('optTemporaryHideMode');
+  hideMode.value = 'ignore';
+  hideMode.listeners.get('change')();
+  assert.equal(JSON.parse(storage.get('json-atlas_settings_v1')).ignoreArrayIndexesOnHide, true);
+  const exact = '$.items[0].detail[0].value';
+  const later = '$.items[1].detail[1].value';
+  hide(exact, true);
+  await flush();
+  assert.equal(find(exact), undefined);
+  assert.ok(find(later));
+
+  hideMode.value = 'exact';
+  hideMode.listeners.get('change')();
+  hide(later, true);
+  await flush();
+  assert.equal(find(later), undefined);
+  assert.ok(find('$["[0]"].value'));
+  await api.searchTree('needle');
+  assert.equal(elements.get('quickSearchCount').textContent, '1 / 1');
+
+  elements.get('viewport').listeners.get('contextmenu')(menu({closest:()=>null}));
+  elements.get('ctxCanvasRules').click();
+  const list = elements.get('canvasRulesList');
+  assert.deepEqual(list.children.map(row => row.firstElementChild.textContent),
+    [exact, `${exact}（忽略数组下标）`]);
+  list.children[1].children[1].click();
+  await flush();
+  assert.equal(find(exact), undefined);
+  assert.ok(find(later));
+  list.firstElementChild.children[1].click();
+  await flush();
+  assert.ok(find(exact));
+  assert.equal(storage.has('json-atlas_template_v1'), false);
+});
+
 test('JSONL file switching preserves the second record expansion', async () => {
   const { api, elements, flush } = reader();
   const text = '{"detail":{}}\n{"detail":{}}\n';
@@ -1226,23 +1341,57 @@ test('default expansion and template restoration both bound wide trees', async (
 
 const nodeKeys = scope => [...scope.querySelectorAll('.tree-node')].map(node => node._key);
 
-test('changing the array index base relabels editor array items instead of throwing', async () => {
-  const { api, elements } = reader();
-  const doc = api.buildDoc('[{"a":1}]', 'list.json', 10);
-  api.add(doc); api.activateDoc(doc.id);
+test('both trees switch array index styles without styling numeric or bracketed object keys', async () => {
+  const { api, elements, flush, storage } = reader();
+  const json = '{"list":[{"a":1}],"map":{"[0]":{"a":1},"[1]":{"a":2},"1":{"a":3}}}';
+  const doc = api.buildDoc(json, 'list.json', json.length);
+  api.add(doc); api.activateDoc(doc.id); await flush();
   api.openEditor();
 
-  const editorTree = elements.get('editorTree');
-  const root = editorTree.firstElementChild;
-  await root._ensureChildren();   // 编辑器里数组只挂载第一项
-  const item = [...root.children].find(el => el.classList.contains('children')).children[0];
-  assert.equal(item._isArrayItem, true);
+  const views = [];
+  const assertArrayLabel = (item, index) => {
+    assert.deepEqual(item._keyEl.children.map(child => child.textContent), ['[', index, ']']);
+    assert.deepEqual(item._keyEl.querySelectorAll('.array-index-bracket').map(child => child.textContent), ['[', ']']);
+  };
+  for(const id of ['tree', 'editorTree']){
+    const root = elements.get(id);
+    const find = path => root.querySelectorAll('.tree-node').find(node => node.dataset.path === path);
+    await find('$')._ensureChildren();
+    await find('$.list')._ensureChildren();
+    await find('$.map')._ensureChildren();
+    const item = find('$.list[0]');
+    const fields = [find('$.map["[0]"]'), find('$.map["[1]"]'), find('$.map["1"]')];
+    assertArrayLabel(item, '0');
+    assert.deepEqual(fields.map(field => field._keyEl.textContent), ['[0]', '[1]', '1']);
+    assert.ok(fields.every(field => field._keyEl.querySelectorAll('.array-index-bracket').length === 0));
+    views.push({ root, item, fields });
+  }
 
-  assert.doesNotThrow(() => api.relabelArrayIndexes(editorTree));
-  assert.equal(item._key, '0');
   api.configure({ indexBase: 1 });
-  api.relabelArrayIndexes(editorTree);
-  assert.equal(item._key, '1');
+  for(const { root, item, fields } of views){
+    api.relabelArrayIndexes(root);
+    assertArrayLabel(item, '1');
+    assert.equal(item._key, '1');
+    assert.match(item.dataset.searchText, /^1 /);
+    assert.equal(item.dataset.path, '$.list[0]');
+    assert.deepEqual(fields.map(field => field._keyEl.textContent), ['[0]', '[1]', '1']);
+  }
+
+  const select = elements.get('optArrayIndexStyle');
+  select.value = 'underline';
+  select.listeners.get('change')();
+  assert.equal(JSON.parse(storage.get('json-atlas_settings_v1')).underlineArrayIndexes, true);
+  for(const {item, fields} of views){
+    assert.equal(item._keyEl.children.length, 1);
+    assert.equal(item._keyEl.firstElementChild.className, 'array-index-underlined');
+    assert.equal(item._keyEl.firstElementChild.textContent, '1');
+    assert.equal(item.dataset.path, '$.list[0]');
+    assert.ok(fields.every(field => field._keyEl.querySelectorAll('.array-index-underlined').length === 0));
+  }
+
+  select.value = 'brackets';
+  select.listeners.get('change')();
+  for(const {item} of views) assertArrayLabel(item, '1');
 });
 
 test('a document whose root value is null can still open the template editor', () => {
@@ -1455,6 +1604,57 @@ test('indexed canvas rule matching stops after 64 page reads and offers the othe
   assert.equal(reads, 64);
   list.children[1].children[1].click();
   assert.ok(api.state().doc.maskedHiddenRules.has('$[0].missing'));
+});
+
+test('template editing finds and hides fields in heterogeneous array items across pages', async () => {
+  const {api, elements, flush} = reader();
+  const records = Array.from({length: PAGE_SIZE + 1}, () => null);
+  records[1] = {shared: 1};
+  records[2] = {shared: 2};
+  records[PAGE_SIZE] = {extra: {secret: true}};
+  const text = JSON.stringify(records);
+  const doc = api.buildDoc(text, 'mixed.json', text.length);
+  doc.source = Object.assign(new MemoryDataSource(doc.parsed), {paged: true});
+  api.add(doc); api.activateDoc(doc.id); await flush();
+  api.openEditor();
+  const editor = elements.get('editorTree');
+  const find = (view, path) => view.querySelectorAll('.tree-node').find(node => node.dataset.path === path);
+  const checkbox = node => node.querySelectorAll('.ed-check')[0];
+  await api.expandOne(find(editor, '$'));
+  await api.expandOne(find(editor, '$[1]'));
+  await api.expandOne(find(editor, '$[2]'));
+  const first = checkbox(find(editor, '$[1].shared'));
+  const second = checkbox(find(editor, '$[2].shared'));
+  second.checked = false;
+  second.listeners.get('change')();
+  assert.equal(first.checked, false);
+
+  const search = elements.get('editorSearchInput');
+  search.value = 'shared';
+  await api.searchEditorKeys();
+  assert.equal(elements.get('editorSearchCount').textContent, '1 项');
+
+  const array = find(editor, '$');
+  const navigation = array.querySelectorAll('.page-navigation')[0];
+  await navigation.children[2].onclick({stopPropagation() {}});
+  assert.ok(find(editor, `$[${PAGE_SIZE}]`));
+  await api.expandOne(array, 0);
+  search.value = 'secret';
+  await api.searchEditorKeys();
+  const target = `$[${PAGE_SIZE}].extra.secret`;
+  assert.equal(find(editor, target).classList.contains('current-match'), true);
+  elements.get('editorVisibilityBtn').click();
+  assert.equal(checkbox(find(editor, target)).checked, false);
+  elements.get('editorSaveBtn').click();
+  assert.deepEqual(Array.from(api.template().hidden), ['$[0].shared', '$[0].extra.secret']);
+
+  const tree = elements.get('tree');
+  await api.expandOne(find(tree, '$'), PAGE_SIZE);
+  await api.expandOne(find(tree, `$[${PAGE_SIZE}]`));
+  const extra = find(tree, `$[${PAGE_SIZE}].extra`);
+  assert.ok(extra);
+  await api.expandOne(extra);
+  assert.equal(find(tree, target), undefined);
 });
 
 test('switching files preserves unapplied template changes on the originating tab', async () => {
@@ -2200,8 +2400,10 @@ function pastedReader(extra = {}) {
     desktop:true, URL, updateDocumentMenu(){}, guardEditedClose:async()=>{},
     Worker:class {
       terminate() {}
-      async postMessage(payload) {
-        const text = await payload.file.text();
+      postMessage(payload, transfer) {
+        assert.equal(payload.file, undefined);
+        assert.deepEqual([...transfer], [payload.bytes]);
+        const text = new TextDecoder().decode(payload.bytes);
         this.onmessage({data:{result:parseDocument(text,payload.name),text:payload.keepText ? text : null}});
       }
     }, ...extra
