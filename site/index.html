@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>JSON Atlas · 只展开你想看的分支</title>
-  <meta name="description" content="在树形画布中只展开你想看的 JSON 分支，其余内容保持收起。支持按分支搜索、按页阅读大型 JSON 和 JSONL，文件在本机处理。" />
+  <meta name="description" content="在树形画布中逐层展开 JSON 分支，按视区绘制节点。支持按分支搜索、按页阅读大型 JSON 和 JSONL，文件在本机处理。" />
   <meta name="theme-color" content="#f7f8fa" />
   <link rel="icon" href="assets/app-icon.png" />
   <link rel="canonical" href="https://the-cute-cat.github.io/json-atlas/" />
@@ -51,19 +51,19 @@
       <div class="features">
         <article><h3>展开关心的分支</h3><p>每次展开一层，父节点留在画布上，方便看清字段属于哪个对象或数组。遇到反复干扰阅读的字段，可以用隐藏规则从树形视图中隐藏它。</p></article>
         <article><h3>按键名或值查找</h3><p>搜索键名或值，支持大小写、全词和常用正则。可限定到选中分支，命中后定位到节点并查看路径。</p></article>
-        <article><h3>设计结构，编辑原文</h3><p>新建空白 JSON，或对符合大小限制的 JSON 启用设计模式，在画布中添加、重命名或删除主题。IDE 支持高亮、折叠和格式化。当前开发版提供重做及最多 50 步撤销。</p></article>
+        <article><h3>设计结构，编辑原文</h3><p>在画布中添加、重命名和删除主题，或切换到 IDE 编辑与格式化原文。符合设计模式条件的 JSON 可导出为 Java、TypeScript 等七种语言的数据模型。</p></article>
       </div>
       <div class="views"><figure><a href="assets/screenshots/design-view.png" aria-label="查看设计模式原图"><img src="assets/screenshots/design-view.png" alt="设计模式的嵌套对象、添加按钮和主题右键菜单" width="1280" height="800" loading="lazy" /></a><figcaption><strong>设计模式</strong><span>添加子主题、重命名和调整结构</span></figcaption></figure><figure><a href="assets/screenshots/ide-view.png"><img src="assets/screenshots/ide-view.png" alt="带行号、语法高亮、括号引导线和搜索命中高亮的 IDE 视图" width="1280" height="800" loading="lazy" /></a><figcaption><strong>IDE 视图</strong><span>需要修改原文时，切换到文本</span></figcaption></figure></div>
     </section>
     <section id="performance" class="section performance wrap" aria-labelledby="performance-title">
       <div class="section-heading">
-        <h2 id="performance-title">按页阅读大文件，按需载入标签</h2>
-        <p>在「设置 → 性能与内存」调整大文件阈值、索引重建方式和后台文件释放策略。</p>
+        <h2 id="performance-title">按视区绘制，按页阅读大文件</h2>
+        <p>在「设置 → 性能与内存」调整大文件阈值、索引重建方式和后台文件释放策略。详见<a href="https://github.com/The-cute-cat/json-atlas/blob/main/docs/guides/large-files.md">大文件指南</a>。</p>
       </div>
       <div class="features">
+        <article><h3>按需绘制树形视图</h3><p>宽分支分批展开。内存模式延后绘制大型树的屏外内容，索引模式可用等尺寸占位替换远处的叶子卡片，移回附近时再恢复。展开项过多时，可以精简远处未读节点。</p></article>
         <article><h3>桌面磁盘索引</h3><p>超过阈值时切换到只读树形视图，磁盘索引每页读取 100 项。智能重建可复用已有索引，并在内容显示后校验文件。</p></article>
-        <article><h3>恢复上次的阅读位置</h3><p>启用会话恢复后，可找回每个文件的展开状态、视图位置和 IDE 光标。小内存模式启动时只载入上次活动的文件，其余标签选中时再载入。</p></article>
-        <article><h3>释放后台文件</h3><p>可按闲置时间、载入数量上限或手动操作释放后台文件，保留标签和阅读位置。正在阅读、有未保存修改或撤销记录的文件会保留。</p></article>
+        <article><h3>按需载入文件标签</h3><p>小内存模式启动后先载入上次活动的文件，其余标签选中时再载入。后台文件可按闲置时间、载入上限或手动释放，保留标签和阅读位置。</p></article>
       </div>
       <figure class="performance-shot">
         <a class="image-frame" href="assets/screenshots/performance-settings.png" aria-label="查看性能与内存设置原图"><img src="assets/screenshots/performance-settings.png" width="1280" height="800" loading="lazy" alt="性能与内存设置，显示文件载入数量、索引子页缓存、后台释放按钮和同时载入上限" /></a>
@@ -72,9 +72,9 @@
     </section>
     <section id="editions" class="editions section">
       <div class="wrap">
-        <div class="section-heading"><h2>下载与试用</h2><p>介绍页和在线试用版随当前代码构建。小内存模式、后台释放等近期功能以<a href="https://github.com/The-cute-cat/json-atlas/blob/main/CHANGELOG.md">更新记录</a>的「未发布」章节为准，桌面下载包以对应版本说明为准。</p></div>
+        <div class="section-heading"><h2>下载与试用</h2><p>在线试用版随站点构建更新。桌面下载包的功能与变化见对应版本的<a href="https://github.com/The-cute-cat/json-atlas/releases">发布说明</a>和<a href="https://github.com/The-cute-cat/json-atlas/blob/main/CHANGELOG.md">更新记录</a>。</p></div>
         <div class="edition-grid">
-          <article class="edition"><div class="edition-title"><h3>浏览器版</h3><span class="pill">即开即用</span></div><p>先用一份小文件，感受树形阅读与搜索。</p><ul><li>在浏览器本地解析文件，不上传文件内容</li><li>支持树形阅读、查找与小文件编辑</li><li>保存时下载修改后的副本</li><li>默认读取上限 64 MiB，可在设置中调到 256 MiB</li></ul><a class="button secondary" href="app.html">打开浏览器版 <span aria-hidden="true">→</span></a><p class="edition-note">可将试用页另存为 HTML，离线打开。浏览器限制可能影响后台任务。</p></article>
+          <article class="edition"><div class="edition-title"><h3>浏览器版</h3><span class="pill">即开即用</span></div><p>先用一份小文件，感受树形阅读与搜索。</p><ul><li>在浏览器本地解析文件，不上传文件内容</li><li>通过顶部菜单打开文件、切换视图和编辑</li><li>保存时下载修改后的副本</li><li>默认读取上限 64 MiB，可在设置中调到 256 MiB</li></ul><a class="button secondary" href="app.html">打开浏览器版 <span aria-hidden="true">→</span></a><p class="edition-note">可将试用页另存为 HTML，离线打开。浏览器限制可能影响后台任务。</p></article>
           <article class="edition desktop"><div class="edition-title"><h3>Windows 桌面版</h3><span class="pill">完整文件工作流</span></div><p>适合经常阅读本地文件，或处理较大的数据。</p><ul><li>支持本地文件打开、保存与文件关联</li><li>超过阈值的大型 JSON 和 JSONL 可建立磁盘索引</li><li>默认阈值 64 MiB，可选 32、128 或 256 MiB</li><li>提供安装包和免安装版</li></ul><a class="button primary" href="https://github.com/The-cute-cat/json-atlas/releases">查看 Windows 下载 <span aria-hidden="true">↗</span></a><p class="edition-note">Windows 10 / 11 x64 · 需要 WebView2。发布页提供稳定版和已公开的预发布版。</p></article>
         </div>
         <p class="platform-note">macOS 15 及以上的 Apple 芯片设备可试用 <a href="https://github.com/The-cute-cat/json-atlas/actions/workflows/macos-preview.yml">macOS 测试构建</a>。下载构建产物需要登录 GitHub。</p>
@@ -92,6 +92,6 @@
     </section>
     <section class="closing wrap"><div><p class="eyebrow">从你手上的一份 JSON 开始</p><h2>复杂数据，也能清楚地读。</h2></div><a class="button primary" href="app.html">立即试用 <span aria-hidden="true">→</span></a></section>
   </main>
-  <footer class="wrap"><a class="brand" href="#">JSON Atlas</a><span>免费开源 · Apache-2.0</span><nav aria-label="项目链接"><a href="https://github.com/The-cute-cat/json-atlas">源码</a><a href="https://github.com/The-cute-cat/json-atlas/blob/main/docs/README.zh-CN.md">使用说明</a><a href="https://github.com/The-cute-cat/json-atlas/blob/main/CHANGELOG.md">更新记录</a><a href="https://github.com/The-cute-cat/json-atlas/issues">反馈</a></nav></footer>
+  <footer class="wrap"><a class="brand" href="#">JSON Atlas</a><span>免费开源 · Apache-2.0</span><nav aria-label="项目链接"><a href="https://github.com/The-cute-cat/json-atlas">源码</a><a href="https://github.com/The-cute-cat/json-atlas/blob/main/docs/README.zh-CN.md">使用说明</a><a href="https://github.com/The-cute-cat/json-atlas/blob/main/CHANGELOG.md">更新记录</a><a href="privacy.html">隐私政策</a><a href="https://github.com/The-cute-cat/json-atlas/issues">反馈</a></nav></footer>
 </body>
 </html>

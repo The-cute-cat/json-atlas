@@ -14,9 +14,9 @@ JSON Atlas is a free, open-source reader and editor for local JSON, JSONL, and N
 
 ![A sample API response on the JSON Atlas tree canvas](assets/screenshots/hero.png)
 
-Current code version **0.5.0-beta.2**. Published builds are listed on [Releases](https://github.com/The-cute-cat/json-atlas/releases); changes are tracked in the [changelog](CHANGELOG.md) and build instructions in the [contribution guide](CONTRIBUTING.md).
+See [Releases](https://github.com/The-cute-cat/json-atlas/releases) for published builds, the [changelog](CHANGELOG.md) for changes, and the [contribution guide](CONTRIBUTING.md) for build instructions.
 
-On first launch, the interface uses the first supported language in your preferred language list. English and Simplified Chinese are supported, with English as the fallback. To change the saved choice, use **Settings → Appearance and view → Interface language** (`设置 → 外观与视图 → 界面语言`), then reopen the app or refresh the page.
+On first launch, the interface uses the first supported language in your preferred language list. English and Simplified Chinese are supported, with English as the fallback. In **Settings → Appearance and view → Interface language**, you can choose a language and apply it immediately by restarting the desktop app or refreshing the web app, or apply it later.
 
 ### Why I built it
 
@@ -25,6 +25,7 @@ I often opened a JSON file looking for one field and found branches I didn't nee
 ### What it's for
 
 - **Understand unfamiliar structures:** expand objects and arrays level by level, inspect node paths, and hide fields you don't need.
+- **Navigate large trees:** branches open in batches, and the tree defers off-screen rendering to reduce work while panning.
 - **Find what matters:** search keys or values with case sensitivity, whole words, common regular expressions, and a selected-branch scope.
 - **Read JSONL directly:** open line-delimited records without converting them to a JSON array first.
 - **Edit small files:** tree editing and the IDE text view share the same content and undo history, with formatting, save, and Save As.
@@ -44,7 +45,7 @@ The browser edition loads site resources on first visit but processes file conte
 
 The [Releases page](https://github.com/The-cute-cat/json-atlas/releases) includes stable builds and pre-releases. Pre-release Windows builds provide an EXE installer and a portable ZIP. Stable builds also provide an MSI.
 
-The desktop app checks GitHub Releases daily for new stable versions. **Check for updates** (`检查更新…`) opens a dialog where you can see the result or turn off automatic checks.
+The desktop app checks GitHub Releases daily for new stable versions. **Check for updates** opens a dialog where you can see the result or turn off automatic checks.
 
 | Edition | Requirements and setup |
 | --- | --- |
@@ -73,6 +74,7 @@ The desktop app accepts local paths only. Copy files from UNC shares or mapped n
 
 - **Reading:** mind-map-style expansion, pan and zoom, and previews for long fields with on-demand full text.
 - **Editing:** tree node editing, IDE text editing, formatting, undo, save, and Save As for small files; indexed large files stay read-only.
+- **Model export:** preview, copy, or save models inferred from eligible JSON files for Java, Kotlin, TypeScript, C#, Python, Go, and Rust, with options for each language.
 - **Finding:** case-sensitive, Unicode whole-word, and common regular-expression search with an optional selected-node scope and two-way result navigation.
 - **Organizing:** hide fields, reuse expansion templates, and open JSON embedded in strings as virtual subtrees.
 - **Large files:** background disk indexing above the threshold, with on-demand page reads and cancellable scans and searches.
@@ -81,17 +83,19 @@ The desktop app accepts local paths only. Copy files from UNC shares or mapped n
 
 Settings use a two-column layout with categories on the left and options on the right, saved automatically. The category list supports arrow keys, Home, and End.
 
+The browser edition shows **File**, **Edit**, **View**, and **Help** at the top. The **More** (⋯) menu follows the desktop layout and includes model export and template commands.
+
 ## IDE view
 
-In **Settings → Appearance and view → Keep IDE fold arrows visible** (`设置 → 外观与视图 → IDE 折叠箭头常驻显示`), choose whether fold icons are always shown (off by default; they appear on hover over the line-number area and when keyboard-focused). Folded nodes keep their arrows and a shaded row; the cursor line, matching brackets, and the current nesting guide are highlighted. Icons scale with the font size and have no hover animation. Folding affects display only — saving, formatting, and search use the full content. Search expands folded matches, and a deletion spanning folded content expands it first to avoid removing hidden fields.
+In **Settings → Appearance and view → Keep IDE fold arrows visible**, choose whether fold icons are always shown (off by default; they appear on hover over the line-number area and when keyboard-focused). Folded nodes keep their arrows and a shaded row; the cursor line, matching brackets, and the current nesting guide are highlighted. Icons scale with the font size and have no hover animation. Folding affects display only — saving, formatting, and search use the full content. Search expands folded matches, and a deletion spanning folded content expands it first to avoid removing hidden fields.
 
-In **Settings → Appearance and view → Appearance theme** (`设置 → 外观与视图 → 外观主题`), choose light, dark, or follow system (the default). Manual choices are saved locally.
+In **Settings → Appearance and view → Appearance theme**, choose light, dark, or follow system (the default). Manual choices are saved locally.
 
-In **Settings → Appearance and view → File view mode** (`设置 → 外观与视图 → 文件查看方式`), choose *simple structures use the IDE automatically* or *prefer the IDE*. The tree remains the default view; the desktop **View** menu and the browser **⋯** menu can switch the current file temporarily. Both views share content, edits, and search results, and IDE search jumps to the matching line.
+In **Settings → Appearance and view → File view mode**, choose *simple structures use the IDE automatically* or *prefer the IDE*. The tree is the default. Use **View → IDE view** to switch the current file on desktop or in the browser. Both views share content, edits, and search results, and IDE search jumps to the matching line.
 
-The IDE edits source text directly, including renaming keys and adding or deleting fields. Changes stay in a working copy until **File → Save** (`文件 → 保存`) (Ctrl/⌘+S) writes them back or **File → Save As** (`文件 → 另存为…`) (Ctrl/⌘+Shift+S) exports a copy. Syntax errors may exist temporarily in the draft and survive a file switch; fix them before switching to the tree view or saving. Both views share undo history of up to 50 steps; larger documents reduce it by snapshot size to a minimum of 10 steps. The IDE groups consecutive typing into one step. Undo with Ctrl/⌘+Z and redo with Ctrl/⌘+Shift+Z.
+The IDE edits source text directly, including renaming keys and adding or deleting fields. Changes stay in a working copy until **File → Save** (Ctrl/⌘+S) writes them back or **File → Save As** (Ctrl/⌘+Shift+S) exports a copy. Syntax errors may exist temporarily in the draft and survive a file switch; fix them before switching to the tree view or saving. Both views share undo history of up to 50 steps; larger documents reduce it by snapshot size to a minimum of 10 steps. The IDE groups consecutive typing into one step. Undo with Ctrl/⌘+Z and redo with Ctrl/⌘+Shift+Z.
 
-Choose **Edit → Format document** (`编辑 → 格式化文档`) (or **⋯** in the browser), or press Ctrl+Alt+L / ⌘+⌥+L: JSON uses two-space indentation; JSONL becomes one record per line with all records shown, regardless of the tree's first-record option. Formatting validates the whole document and reports errors or comment lines instead of skipping or deleting them; it can be undone.
+Choose **Edit → Format document** or press Ctrl+Alt+L / ⌘+⌥+L. JSON uses two-space indentation. JSONL becomes one record per line with all records shown, regardless of the tree's first-record option. Formatting validates the whole document and reports errors or comment lines. It can be undone.
 
 In the IDE, press Ctrl/⌘ with `+` / `-` to change the font size and Ctrl/⌘+0 to reset, or hold Ctrl/⌘ while scrolling. Brackets are colored by nesting depth with dotted structure guides; brackets inside strings are excluded. Zoom affects display only, not content.
 
@@ -99,7 +103,7 @@ Files above the memory threshold or already disk-indexed always use the tree vie
 
 ## Keyboard shortcuts
 
-Common actions adapt the [IDEA Windows keymap](https://www.jetbrains.com/help/idea/reference-keymap-win-default.html) and [macOS keymap](https://www.jetbrains.com/help/idea/reference-keymap-mac-default.html). **Settings → Keyboard and menus** (`设置 → 键盘与菜单`), button tooltips, and footer hints show Ctrl or ⌘ according to your system.
+Common actions adapt the [IDEA Windows keymap](https://www.jetbrains.com/help/idea/reference-keymap-win-default.html) and [macOS keymap](https://www.jetbrains.com/help/idea/reference-keymap-mac-default.html). **Settings → Keyboard and menus**, button tooltips, and footer hints show Ctrl or ⌘ according to your system.
 
 | Action | Windows / Linux | macOS |
 | --- | --- | --- |
@@ -126,11 +130,15 @@ Expand and collapse act on the tree view only and still respect paging and displ
 
 ## Editing nodes
 
-Select a tree node card and press Ctrl/⌘+C to copy its content, same as the right-click *Copy node content*: objects and arrays become formatted JSON, strings become unquoted text. **Settings → Tree reading → Show node selection outline** (`设置 → 树形阅读 → 显示节点选中描边`) is off by default; enable it to outline the selected node. Clicking blank canvas clears the selection. Inputs, the IDE, and existing text selections keep normal copy behavior.
+Select a tree node card and press Ctrl/⌘+C to copy its content, same as the right-click *Copy node content*: objects and arrays become formatted JSON, strings become unquoted text. **Settings → Tree reading → Show node selection outline** is off by default; enable it to outline the selected node. Clicking blank canvas clears the selection. Inputs, the IDE, and existing text selections keep normal copy behavior.
 
 Right-click *Copy path* copies the node's full JSON path, for example `$.records[0].metadata`, using bracket notation for special field names. Click a node's arrow to expand one level.
 
-Right-click a node and choose **Temporarily hide node** to hide that node and its descendants in the current file's tree view and search. The default matches the exact path. Hold Ctrl while opening the node's context menu and choose the same item to ignore array indexes and hide all matching nodes. **Settings → Tree reading → Temporary hiding mode** sets the default, and Ctrl switches modes for one action. To restore a path, right-click the blank canvas and choose **Manage hidden rules**. Temporary rules clear when you close the file. Use the template editor to save rules that apply across files and match the same structure across array items. **Settings → Keyboard and menus → Context menu** (`设置 → 键盘与菜单 → 右键菜单`) adjusts which items appear and their order.
+Double-click a vertical branch line to jump to its parent. The parent outline pulses twice to show where you landed. In **Settings → Tree reading**, you can change the double-click action to jump and collapse the branch, or turn it off. The array index style setting can emphasize brackets or underline indexes.
+
+Click the zoom percentage in the lower-right corner to return to 100% around the current canvas center.
+
+Right-click a node and choose **Temporarily hide node** to hide that node and its descendants in the current file's tree view and search. The default matches the exact path. Hold Ctrl while opening the node's context menu and choose the same item to ignore array indexes and hide all matching nodes. **Settings → Tree reading → Temporary hiding mode** sets the default, and Ctrl switches modes for one action. To restore a path, right-click the blank canvas and choose **Manage hidden rules**. Temporary rules clear when you close the file. Use the template editor to save rules that apply across files and match the same structure across array items. **Settings → Keyboard and menus → Context menu** adjusts which items appear and their order.
 
 From **More → Template editor**, check the fields to show on the current canvas. Browse array elements by page or search for field names. A visibility rule applies to matching paths across array elements. Choose **Apply template** to save your changes or **Exit template editor** to discard them and return to reading.
 
@@ -138,17 +146,23 @@ In template mode, press Ctrl+F (⌘+F on Mac) for advanced search with case sens
 
 Right-click a node and choose *Edit node…* to change strings, numbers, booleans, `null`, objects, or arrays. Strings are plain text; other types require valid JSON, and the type selector can change a value's type.
 
-On desktop, enable editing from **Edit → Edit mode** (`编辑 → 编辑模式`) and click a card to edit; **Edit → Undo changes** supports the shared undo history described above. The browser uses the **⋯** menu. The *Vim-style editing shortcuts* setting is off by default; when enabled, focus blank canvas and press `i` to enter edit mode and Esc to leave. Search boxes, edit dialogs, and other inputs do not trigger these shortcuts.
+Enable editing from **Edit → Edit mode** and click a card to edit. **Edit → Undo changes** uses the shared undo history described above. With *Vim-style editing shortcuts* enabled, focus the blank canvas and press `i` to enter edit mode or Esc to leave.
 
-Changes stay in a working copy. On desktop, Ctrl/⌘+S or **File → Save** (`文件 → 保存`) writes back to the original file; if it changed on disk, saving stops and offers to reopen or Save As. You can still undo after saving, and undone changes need another save. **Save As** opens a location picker to export a differently named copy. Closing an unsaved file or quitting prompts for confirmation. The browser edition downloads an edited copy.
+Changes stay in a working copy. On desktop, Ctrl/⌘+S or **File → Save** writes back to the original file; if it changed on disk, saving stops and offers to reopen or Save As. You can still undo after saving, and undone changes need another save. **Save As** opens a location picker to export a differently named copy. Closing an unsaved file or quitting prompts for confirmation. The browser edition downloads an edited copy.
 
 Tree-edited JSONL exports only valid records, dropping comments, blank lines, and skipped bad lines. If any lines were skipped on load, a direct save prompts you to use Save As instead of overwriting the original.
 
 When opening an existing file, the tree edit dialog changes a node's value, while the IDE can rename, add, or delete fields. New documents support these structural edits directly on the canvas. Disk-indexed large files and virtual JSON nodes expanded from strings stay read-only.
 
+If an open desktop file is deleted, a copy still in memory becomes unsaved and can be saved to a new location. Indexed or unloaded files show **File missing**, as do files that are still missing when the app restores the previous session.
+
+## Export data models
+
+Open **More → Export data classes…** with a JSON file that meets the design-mode size limit. Choose a language and root type name, then preview, copy, or save the generated code. Options include Java POJO, Record, and Lombok, TypeScript types or Zod schemas, and Python Pydantic or dataclasses. Advanced options include enum and date candidate detection. The preview uses the full document for inference and may display only the beginning of long output. Copy and export use the full generated code.
+
 ## Search
 
-A quick search box sits on the toolbar. Press Ctrl+F or choose **View → Find…** (`查看 → 查找…`) for the advanced popover: drag its left handle to move it, click the pin to keep it in place, and its position and pinned state are remembered. It moves back on screen when the window shrinks. The popover starts closed.
+A quick search box sits on the toolbar. Press Ctrl+F or choose **View → Find…** for the advanced popover: drag its left handle to move it, click the pin to keep it in place, and its position and pinned state are remembered. It moves back on screen when the window shrinks. The popover starts closed.
 
 Inside, `Aa` toggles case sensitivity, `ab` toggles whole words, and `.*` toggles regex. Enter / Shift+Enter or the arrow keys cycle results; F3 / Shift+F3 also work. Esc or the × closes the popover and keeps results; the × next to the input clears the search. Typing in the top toolbar box returns to quick search, and spaces are kept as query content.
 
@@ -158,10 +172,11 @@ Regex supports groups, character classes, repetition, anchors, and Unicode prope
 
 ## Large files and known limits
 
-Open **View → Settings…** (`查看 → 设置…`) and choose **Performance and memory → Large-file threshold** (`性能与内存 → 大文件处理阈值`). The default is 64 MB. The desktop app indexes larger files on disk and can reuse a saved index after restart. See the [large-file guide](docs/guides/large-files.md) for threshold options, index reuse, and memory settings.
+Open **View → Settings…** and choose **Performance and memory → Large-file threshold**. The default is 64 MB. The desktop app indexes larger files on disk and can reuse a saved index after restart. See the [large-file guide](docs/guides/large-files.md) for threshold options, index reuse, and memory settings.
 
-- Indexed mode: 100 items per page, a fixed page-cache budget that prioritizes displayed pages, and at most 1,000 search results. Changing the query or closing the document cancels the background search.
-- Small files support *Expand all / Expand all descendants*. To protect the UI, expansion pauses at around 5,000 displayed nodes; use *Simplify distant nodes* to keep the current reading area and release distant content, or collapse some branches to continue.
+- **Paged expansion:** in-memory trees create up to 3,000 children per page in batches. Indexed trees read up to 100 items per page. *Expand all* and *Expand current page* work with each branch's current page. Bulk expansion pauses at around 5,000 displayed nodes. Use *Trim distant nodes* or collapse branches to continue.
+- **Viewport-aware rendering:** large in-memory trees defer layout and painting for off-screen nodes. Indexed trees can replace distant leaf cards with same-size placeholders and restore them as you pan back or select a search result.
+- The indexed page cache has a fixed budget and prioritizes displayed pages. Search lists up to 1,000 matches. Changing the query or closing the document cancels the background search.
 - Long fields show a preview; a single full-text read or copy is capped at 8 MiB. Search is not subject to this limit.
 - Indexed mode supports at most 128 levels of JSON nesting and field names up to 64 KiB.
 - Release builds target Windows. The browser edition opens only files within the threshold and still loads the whole file into memory. Generate the offline single-file build and the site with `npm run build:single` and `npm run build:site`.

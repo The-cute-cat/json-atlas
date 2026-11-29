@@ -4,7 +4,7 @@ Use the Windows desktop edition for large JSON, JSONL, NDJSON, or JSON Lines fil
 
 ## Choose a file size threshold
 
-Open **View → Settings…** (`查看 → 设置…`), then choose **Performance and memory → Large-file threshold** (`性能与内存 → 大文件处理阈值`). The default is 64 MB. You can choose 32, 64, 128, or 256 MB. The app measures these values in binary units, so 1 MB in the setting equals 1,048,576 bytes. A change applies the next time you open a file.
+Open **View → Settings…**, then choose **Performance and memory → Large-file threshold**. The default is 64 MB. You can choose 32, 64, 128, or 256 MB. The app measures these values in binary units, so 1 MB in the setting equals 1,048,576 bytes. A change applies the next time you open a file.
 
 | File size | Desktop | Browser |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Lower the threshold if parsing in memory makes your device sluggish. Indexed fil
 
 The first open scans the file and creates an index in the app's local cache. Wait for both scanning and finalization to finish before browsing. The status changes as the app prepares the index for reading.
 
-Under **Performance and memory → Large-file index rebuild** (`性能与内存 → 大文件索引重建`), **Smart rebuild** (`智能重建`) can reuse a saved index across restarts and verify it against the file in the background. The app rebuilds when the file size changes, the saved hash is missing, or verification finds a mismatch. Select **Always rebuild** (`始终重建`) to scan the source each time you open it.
+Under **Performance and memory → Large-file index rebuild**, **Smart rebuild** can reuse a saved index across restarts and verify it against the file in the background. The app rebuilds when the file size changes, the saved hash is missing, or verification finds a mismatch. Select **Always rebuild** to scan the source each time you open it.
 
 ## Browse and search
 
@@ -26,10 +26,18 @@ Under **Performance and memory → Large-file index rebuild** (`性能与内存 
 - Long fields start with a preview. A single full-text read or copy has an 8 MiB limit.
 - Indexed JSON supports up to 128 levels of nesting and keys up to 64 KiB. Indexed files are read-only.
 
+## Keep expanded trees responsive
+
+- **Expand in pages.** Open a branch to load its immediate children. An in-memory branch normally shows up to 3,000 items per page and builds large pages in batches. An indexed branch shows up to 100 items per page. Use the controls at the end of a branch to replace its current page with another. Collapsing a branch releases its child nodes and cancels pending page requests.
+- **Draw near the viewport.** Once an in-memory tree has more than 1,500 mounted nodes, the browser can skip layout and painting for off-screen content with `content-visibility`. In indexed mode, supported WebViews use a buffer around the viewport. Distant leaf cards can be replaced by same-size placeholders, and their page data can become eligible for cache eviction. Panning back or selecting a search match restores the card on demand.
+- **Limit bulk expansion.** **Expand all** or **Expand current page** walks the current pages of branches. Bulk expansion stops at about 5,000 mounted nodes. The last loaded page can take the count past this threshold. Choose **Trim distant nodes** to release distant unread nodes while preserving the reading area and its parent paths. Use the placeholder's restore button or search to reopen trimmed content.
+
+In-memory mode still keeps the parsed document in memory. The 32 MiB indexed page-cache budget measures estimated retained page data. Overall memory use also includes the interface and other loaded files.
+
 ## Manage memory with multiple files open
 
-**Settings → Performance and memory** (`设置 → 性能与内存`) shows loaded files and the estimated size of cached index pages. The page estimate covers the front-end page cache. An indexed file can appear here before opening a branch fills that cache.
+**Settings → Performance and memory** shows loaded files and the estimated size of cached index pages. The page estimate covers the front-end page cache. An indexed file can appear here before opening a branch fills that cache.
 
-Use **Release background files** (`释放后台文件`) to unload inactive files. You can also set an idle timeout or a simultaneous file limit. Tabs stay available and reload when selected. The active file and files with edits or undo history stay loaded, so the limit can be temporarily exceeded.
+Use **Release background files** to unload inactive files. You can also set an idle timeout or a simultaneous file limit. Tabs stay available and reload when selected. The active file and files with edits or undo history stay loaded, so the limit can be temporarily exceeded.
 
-When **Reopen files on restart** (`文件与恢复 → 重启时重新打开文件`) is enabled, **Low-memory mode** (`小内存模式`) initially loads only the last active file. Open other restored tabs by selecting them.
+When **Files and recovery → Reopen files on restart** is enabled, **Low-memory mode** initially loads only the last active file. Open other restored tabs by selecting them.

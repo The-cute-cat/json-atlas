@@ -14,7 +14,7 @@ JSON Atlas est une application libre et gratuite qui lit et modifie des fichiers
 
 Sous Windows 10 et 11 en 64 bits, choisissez le programme d’installation EXE ou MSI. Microsoft Edge WebView2 est requis. Une version portable et une version navigateur sont également disponibles. Le fichier HTML autonome fonctionne hors ligne. Le [guide d’installation](../README.md#install) détaille les options Windows et la préversion destinée aux Mac équipés d’une puce Apple sous macOS 15 ou ultérieur.
 
-Au premier lancement, l’application utilise la première langue compatible dans votre liste de préférences. Elle prend en charge l’anglais et le chinois simplifié. Si aucune langue ne correspond, elle utilise l’anglais. Vous pouvez changer la langue dans **Settings → Appearance and view → Interface language** (`设置 → 外观与视图 → 界面语言`), puis rouvrir l’application ou actualiser la page. Dans l’application de bureau, ouvrez les paramètres via **Affichage → Paramètres** (`查看 → 设置…`). Utilisez **Fichier → Enregistrer** (`文件 → 保存`) ou **Enregistrer sous** (`另存为…`), et **Affichage → Rechercher** (`查看 → 查找…`).
+Au premier lancement, l’application utilise la première langue compatible dans votre liste de préférences. Elle prend en charge l’anglais et le chinois simplifié. Si aucune langue ne correspond, elle utilise l’anglais. Vous pouvez changer la langue dans **Settings → Appearance and view → Interface language**, puis rouvrir l’application ou actualiser la page. Dans l’application de bureau, ouvrez les paramètres via **Affichage → Paramètres**. Utilisez **Fichier → Enregistrer** ou **Enregistrer sous**, et **Affichage → Rechercher**.
 
 ## Prise en main
 
@@ -29,13 +29,17 @@ Le menu contextuel de l’arborescence permet de modifier une valeur ou de copie
 
 Enregistrez avec Ctrl/⌘+S ou enregistrez une copie avec Ctrl/⌘+Shift+S. Si le fichier d’origine a changé sur le disque, la version de bureau permet de conserver vos modifications dans un autre fichier. L’édition de JSONL dans l’arborescence exporte les enregistrements valides. Utilisez **Enregistrer sous** pour conserver le fichier original lorsque des lignes ont été ignorées à l’ouverture.
 
+La version web propose aussi les menus **File**, **Edit**, **View** et **Help** en haut de la page. Pour les fichiers JSON compatibles avec le mode de conception, **More → Export data classes…** permet de prévisualiser, copier et enregistrer des modèles pour Java, Kotlin, TypeScript, C#, Python, Go et Rust.
+
 ## Fichiers volumineux
 
-Réglez le seuil dans **Paramètres → Performances et mémoire → Seuil des fichiers volumineux** (`设置 → 性能与内存 → 大文件处理阈值`).
+Réglez le seuil dans **Paramètres → Performances et mémoire → Seuil des fichiers volumineux**.
 
 Le seuil est réglable sur 32, 64, 128 ou 256 Mo. La valeur par défaut est de 64 Mo. Jusqu’à ce seuil, les fichiers sont traités en mémoire. Au-delà, l’application de bureau construit un index sur disque et charge les données par pages en lecture seule. La version navigateur refuse d’ouvrir ces fichiers.
 
-Consultez le [guide des fichiers volumineux](guides/large-files.md) (en anglais) pour réutiliser les index et gérer la mémoire.
+Les branches qui contiennent de nombreux éléments se développent par pages. Dans les grandes arborescences en mémoire, le navigateur diffère le rendu des nœuds hors écran. Dans les arborescences indexées, les feuilles éloignées sont temporairement remplacées par des espaces réservés, puis restaurées lorsqu’on s’en rapproche.
+
+Consultez le [guide des fichiers volumineux](guides/large-files.md) (en anglais) pour comprendre la pagination, réutiliser les index et gérer la mémoire.
 
 ## Développement et licence
 

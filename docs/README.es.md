@@ -14,7 +14,7 @@ JSON Atlas es una aplicación gratuita y de código abierto para leer y editar a
 
 Para Windows 10 y 11 de 64 bits, elige el instalador EXE o MSI. Se requiere Microsoft Edge WebView2. También hay un paquete portátil y una versión para el navegador. La versión de un solo archivo HTML funciona sin conexión. Consulta la [guía de instalación](../README.md#install) para ver los detalles de Windows y de la versión preliminar para equipos Apple Silicon con macOS 15 o posterior.
 
-En el primer inicio, la aplicación usa el primer idioma compatible de tu lista de preferencias. Admite inglés y chino simplificado. Si no encuentra una coincidencia, usa inglés. Puedes cambiar el idioma en **Settings → Appearance and view → Interface language** (`设置 → 外观与视图 → 界面语言`) y volver a abrir la aplicación o recargar la página. En la aplicación de escritorio, abre la configuración desde **Ver → Configuración** (`查看 → 设置…`). Usa **Archivo → Guardar** (`文件 → 保存`) o **Guardar como** (`另存为…`) y **Ver → Buscar** (`查看 → 查找…`).
+En el primer inicio, la aplicación usa el primer idioma compatible de tu lista de preferencias. Admite inglés y chino simplificado. Si no encuentra una coincidencia, usa inglés. Puedes cambiar el idioma en **Settings → Appearance and view → Interface language** y volver a abrir la aplicación o recargar la página. En la aplicación de escritorio, abre la configuración desde **Ver → Configuración**. Usa **Archivo → Guardar** o **Guardar como** y **Ver → Buscar**.
 
 ## Primeros pasos
 
@@ -29,11 +29,15 @@ Usa el menú contextual del árbol para editar valores y copiar contenidos o rut
 
 Guarda con Ctrl/⌘+S o guarda una copia con Ctrl/⌘+Shift+S. En el escritorio, si el archivo original cambió en disco, puedes conservar tus cambios guardándolos en otro archivo. Al editar JSONL en el árbol se exportan los registros válidos. Usa **Guardar como** para conservar el archivo original si se omitieron líneas al abrirlo.
 
+La versión web también tiene los menús **File**, **Edit**, **View** y **Help** en la parte superior. Para los archivos JSON compatibles con el modo de diseño, **More → Export data classes…** permite previsualizar, copiar y guardar modelos para Java, Kotlin, TypeScript, C#, Python, Go y Rust.
+
 ## Archivos grandes
 
-En **Configuración → Rendimiento y memoria → Umbral para archivos grandes** (`设置 → 性能与内存 → 大文件处理阈值`) puedes ajustar el umbral. El umbral es configurable y admite 32, 64, 128 o 256 MB. El valor predeterminado es 64 MB. Los archivos que no superan el umbral se procesan en memoria. Por encima del umbral, la aplicación de escritorio crea un índice en disco y carga los datos por páginas en modo de solo lectura. La versión del navegador rechaza esos archivos.
+En **Configuración → Rendimiento y memoria → Umbral para archivos grandes** puedes ajustar el umbral. El umbral es configurable y admite 32, 64, 128 o 256 MB. El valor predeterminado es 64 MB. Los archivos que no superan el umbral se procesan en memoria. Por encima del umbral, la aplicación de escritorio crea un índice en disco y carga los datos por páginas en modo de solo lectura. La versión del navegador rechaza esos archivos.
 
-Consulta la [guía de archivos grandes](guides/large-files.md) (en inglés) para reutilizar índices y gestionar la memoria.
+Las ramas con muchos elementos se despliegan por páginas. En los árboles grandes cargados en memoria, el navegador aplaza el dibujo de los nodos fuera de la vista. En los árboles indexados, las hojas alejadas se sustituyen temporalmente por marcadores de posición y se restauran al acercarse de nuevo.
+
+Consulta la [guía de archivos grandes](guides/large-files.md) (en inglés) para ver cómo funciona la paginación, reutilizar índices y gestionar la memoria.
 
 ## Desarrollo y licencia
 
