@@ -14,7 +14,7 @@ const fieldKeywords = {
   java: 'abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new null package private protected public record return sealed short static strictfp super switch synchronized this throw throws transient true try var void volatile while yield false',
   kotlin: 'as break class continue do else false for fun if in interface is null object package return super this throw true try typealias typeof val var when while',
   python: 'and as assert async await break class continue def del elif else except false finally for from global if import in is lambda none nonlocal not or pass raise return true try while with yield model_config model_fields model_computed_fields',
-  rust: 'as async await break const continue crate dyn else enum extern false fn for gen if impl in let loop match mod move mut pub ref return self static struct super trait true type union unsafe use where while yield'
+  rust: 'abstract as async await become box break const continue crate do dyn else enum extern false final fn for gen if impl in let loop macro match mod move mut override priv pub ref return self static struct super trait true try type typeof union unsafe unsized use virtual where while yield'
 };
 const reservedTypes = 'Any Array ArrayList BaseModel Boolean ConfigDict Converter Default Deserialize Deserializer Double Field Getter JsonAutoDetect JsonConverter JsonCreator JsonElement JsonProperty JsonPropertyName JsonSerializer JsonSerializerOptions JsonValue List Long MarshalJSON Object Option RootModel Self SerialName Serializable Serialize Setter String Type UnmarshalJSON Utf8JsonReader Utf8JsonWriter Value Vec';
 const primitiveKinds = ['string','integer','number','boolean'];
@@ -264,6 +264,11 @@ const renderers = {
     const ignore = javaIgnoreUnknown ? '@JsonIgnoreProperties(ignoreUnknown = true)\n' : '';
     const render = ({name, fields}, nested = false) => {
       if(record){
+        // The JVM counts the constructor's receiver and gives long and double two slots each.
+        const slots = fields.reduce((count, {type}) => count + (type === 'long' || type === 'double' ? 2 : 1), 1);
+        if(slots > 255){
+          throw new Error(t('数据类 {} 超过 Java Record 的构造器参数上限。请选择普通 POJO 或 Lombok。', name));
+        }
         const parameters = fields.map(f => `@JsonProperty(${quote(f.key, 'java')}) ${f.type} ${f.name}`);
         const children = nested ? [] : classes.filter(c => c.name !== root).map(c => render(c, true));
         const body = [version, ...children].filter(Boolean).join('\n\n');
@@ -373,7 +378,9 @@ const renderers = {
     if(usesExactNumber) rows.unshift(`type ExactNumber string\n\nfunc (value *ExactNumber) UnmarshalJSON(data []byte) error {\n\tvar number json.Number\n\tif err := json.Unmarshal(data, &number); err != nil {\n\t\treturn err\n\t}\n\t*value = ExactNumber(number)\n\treturn nil\n}\n\nfunc (value ExactNumber) MarshalJSON() ([]byte, error) {\n\treturn json.Marshal(string(value))\n}`);
     rows.unshift(...enums.map(({name, members}) => `type ${name} string\n\nconst (\n${members.map(member => `\t${name}_${member.name} ${name} = ${quote(member.value, 'go')}`).join('\n')}\n)`));
     const body = rows.join('\n\n');
-    const imports = [needsJSON && 'import "encoding/json"\n', /\btime\.Time\b/.test(body) && 'import "time"\n'].filter(Boolean).join('');
+    const needsTime = rootType.includes('time.Time') ||
+      classes.some(({fields}) => fields.some(({type}) => type.includes('time.Time')));
+    const imports = [needsJSON && 'import "encoding/json"\n', needsTime && 'import "time"\n'].filter(Boolean).join('');
     return `package ${validGoPackage(goPackage) ? goPackage : 'models'}\n\n` + (imports ? imports + '\n' : '') + body;
   },
   rust({classes, enums, root, rootType, isRootClass, options:{rustNaming, rustOmit, rustDeny, rustDefault, rustPartialEq, rustHash, timeTypes}}){

@@ -1,6 +1,7 @@
 
 :root{
   color-scheme:light;
+  --web-menu-height:30px;
   --control:#f0f0f4;--hover:#e5e5ea;--surface:#fafafb;--border:rgba(0,0,0,.07);--grid:rgba(0,0,0,.032);
   --bg:#f5f5f7;
   --panel:rgba(255,255,255,.92);
@@ -24,6 +25,46 @@ body{
   background:var(--bg);
 }
 button,input{font:inherit}
+
+#webMenuBar{
+  position:relative;
+  z-index:75;
+  display:flex;
+  align-items:center;
+  height:var(--web-menu-height);
+  padding:0 5px;
+  border-bottom:1px solid var(--border);
+  background:var(--card);
+  font-size:13px;
+}
+#webMenuBar[hidden],.web-menu-popup[hidden]{display:none}
+#webMenuBar:not([hidden]) ~ :is(#landing,#viewer){height:calc(100% - var(--web-menu-height))}
+.web-menu-group{position:relative}
+#webMenuBar button{border:0;border-radius:4px;background:transparent;color:var(--text);cursor:pointer}
+.web-menu-trigger{padding:4px 9px}
+#webMenuBar button:hover:not(:disabled),
+#webMenuBar button[aria-expanded="true"]{background:var(--hover)}
+#webMenuBar button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.web-menu-popup{
+  position:absolute;
+  top:100%;
+  left:0;
+  min-width:176px;
+  max-width:calc(100vw - 12px);
+  max-height:calc(100dvh - var(--web-menu-height));
+  overflow:auto;
+  padding:4px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  background:var(--card);
+  box-shadow:0 6px 20px var(--border);
+}
+.web-menu-popup button{display:block;width:100%;padding:6px 10px;text-align:left}
+#webMenuBar button:disabled{color:var(--muted);opacity:.65;cursor:default}
+@media(max-width:480px){
+  .web-menu-group{position:static}
+  .web-menu-popup{left:5px}
+}
 
 /* ---------- 欢迎工作区 ---------- */
 #landing{
@@ -71,14 +112,14 @@ button,input{font:inherit}
 .empty-content h1{margin:0;font-size:30px;line-height:1.2;font-weight:650;letter-spacing:-1.1px;color:#222226}
 .empty-content p{margin:10px 0 30px;color:#8a8a92;font-size:13px;letter-spacing:.5px}
 .desktop-open{
-  display:flex;align-items:center;justify-content:center;gap:8px;min-width:164px;
-  padding:10px 16px;border:0;border-radius:10px;
+  display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;
+  padding:10px 10px;border:0;border-radius:10px;
   background:var(--accent);color:#fff;font:inherit;font-size:13px;font-weight:550;
   cursor:pointer;transition:filter .15s,background .15s;
 }
 .desktop-open:hover{filter:brightness(1.06)}
 .desktop-open:active{filter:brightness(.95)}
-.empty-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.empty-actions{display:grid;grid-template-columns:repeat(2,minmax(134px,1fr));max-width:100%;gap:10px}
 .empty-actions #chooseBtn{background:var(--control);color:var(--text)}
 .empty-actions #chooseBtn:hover{background:var(--hover)}
 :is(#chooseBtn,#sidebarOpenBtn,#openAnotherBtn):focus-visible{outline:2px solid var(--muted);outline-offset:2px}
@@ -1547,20 +1588,130 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 }
 #moreMenu button:hover{background:var(--control)}
 #modelExportBtn[hidden],#modelExportDialog [hidden]{display:none}
-#modelExportDialog{width:min(700px,calc(100vw - 32px))}
-#modelExportAdvanced{border-top:1px solid var(--line);margin:16px 0 0;padding-top:12px}
-#modelExportAdvanced summary{cursor:pointer;font-weight:600}
-.model-preview-heading{display:flex;align-items:center;justify-content:space-between;margin:18px 0 8px}
-#modelExportCopy{padding:5px 10px;border:0;border-radius:7px;background:var(--control);color:var(--text);cursor:pointer}
-#modelExportPreview{height:min(30vh,240px)}
-#modelExportName{
-  width:min(160px,50%);
-  padding:7px 10px;
+#modelExportDialog{
+  box-sizing:border-box;
+  width:min(880px,calc(100vw - 32px));
+  height:min(540px,calc(100dvh - 32px));
+  padding:0;
+  overflow:hidden;
+}
+#modelExportForm{
+  display:grid;
+  grid-template-rows:auto minmax(0,1fr) auto;
+  height:100%;
+}
+.model-export-header,.model-export-footer{padding:12px 20px}
+.model-export-header{display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--border)}
+#modelExportClose{flex:0 0 34px;width:34px;height:34px;margin-left:auto;font-size:21px}
+.model-export-footer{border-top:1px solid var(--border)}
+#modelExportDialog .model-export-header .s-hint,
+#modelExportDialog .model-export-footer .s-hint{margin:0}
+.model-export-body{
+  display:grid;
+  grid-template-columns:minmax(290px, 38%) minmax(0,1fr);
+  min-height:0;
+}
+.model-export-settings,.model-export-code{
+  min-width:0;
+  min-height:0;
+  padding:16px 20px;
+  overflow:auto;
+  scrollbar-width:thin;
+}
+.model-export-settings{border-right:1px solid var(--border);scrollbar-gutter:stable}
+.model-export-code{display:flex;flex-direction:column;background:var(--surface)}
+.model-export-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.model-export-fields label{display:grid;align-content:end;gap:6px;min-width:0;font-size:13px;font-weight:650}
+#modelExportDialog input[type="text"],
+#modelExportDialog #modelExportLanguage{
+  box-sizing:border-box;
+  padding:9px 10px;
   border:1px solid var(--line);
   border-radius:8px;
   background:var(--surface);
   color:var(--text);
   font:inherit;
+}
+#modelExportDialog input[type="text"]:focus-visible,
+#modelExportAdvanced summary:focus-visible,
+#modelExportDialog .switch input:focus-visible + .slider,
+#modelExportCodeViewport:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#modelExportName,#modelExportLanguage{width:100%;min-width:0;max-width:none}
+#modelExportDialog .model-export-fields :is(input,select){height:36px;font-size:13px;font-weight:400}
+#modelExportDialog .edit-type-row{gap:12px;margin:0;padding:9px 0;min-height:46px;border-bottom:1px solid var(--border);color:var(--text);font-size:13px}
+#modelExportDialog .edit-type-row > :is(input,select){flex-shrink:1;min-width:0;max-width:55%}
+#modelExportDialog .edit-type-row select{border:1px solid var(--line);background:var(--surface);padding-block:8px}
+.model-export-common{margin-top:20px}
+#modelExportAdvanced{margin-top:20px;border-top:1px solid var(--border)}
+#modelExportAdvanced summary{display:flex;align-items:center;justify-content:space-between;padding:13px 0;cursor:pointer;font-size:14px;font-weight:650}
+#modelExportAdvanced summary::-webkit-details-marker{display:none}
+#modelExportAdvanced summary::after{content:"";width:8px;height:8px;margin-right:4px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+#modelExportAdvanced[open] summary::after{transform:rotate(225deg)}
+#modelExportDialog h3{margin:0;font-size:14px;font-weight:650}
+#modelExportCommonTitle{color:var(--muted)}
+.model-preview-heading{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+#modelExportCopy{margin-left:auto;border:1px solid var(--line)}
+#modelExportPreviewFilename{
+  max-width:100%;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  padding:4px 8px;
+  border:1px solid var(--line);
+  border-radius:999px;
+  background:var(--card);
+  color:var(--muted);
+  font-size:12px;
+}
+#modelExportCodeViewport{
+  display:flex;
+  align-items:stretch;
+  flex:1 0 150px;
+  min-width:0;
+  overflow:auto;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--card);
+  scrollbar-width:thin;
+}
+#modelExportCodeViewport pre{flex-shrink:0;margin:0;padding:12px 14px;font:13px/1.7 Consolas,"Microsoft YaHei",monospace;tab-size:4}
+#modelExportPreview{font:inherit}
+#modelExportLineNumbers{
+  position:sticky;
+  left:0;
+  min-width:3ch;
+  height:max-content;
+  min-height:100%;
+  border-right:1px solid var(--border);
+  background:var(--surface);
+  color:var(--muted);
+  text-align:right;
+  user-select:none;
+}
+.model-code-keyword{color:#8039a5}
+.model-code-string{color:#21834b}
+.model-code-attribute{color:#98601c}
+.model-code-comment{color:var(--muted)}
+:root[data-theme="dark"] .model-code-keyword{color:#d6a1f1}
+:root[data-theme="dark"] .model-code-string{color:#79cb91}
+:root[data-theme="dark"] .model-code-attribute{color:#ebba78}
+#modelExportDialog #modelExportPreviewMeta:not([hidden]){display:flex;justify-content:space-between;gap:8px;margin-top:8px}
+#modelExportDialog .s-hint:empty{display:none}
+#modelExportDiagnostics{white-space:pre-line}
+#modelExportError{position:static;margin:10px 0 0;box-shadow:none}
+.model-export-footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#modelExportFilename{min-width:0;overflow-wrap:anywhere}
+#modelExportDialog .edit-actions{flex-shrink:0;margin:0 0 0 auto}
+#modelExportDialog .edit-actions button{padding:9px 16px}
+@media (max-width:680px){
+  .model-export-body{display:block;overflow:auto;scrollbar-gutter:stable}
+  .model-export-settings,.model-export-code{overflow:visible}
+  .model-export-settings{border-right:0;border-bottom:1px solid var(--line)}
+  #modelExportCodeViewport{flex:auto;height:240px}
+}
+@media (max-width:420px){
+  .model-export-header,.model-export-settings,.model-export-code,.model-export-footer{padding-left:14px;padding-right:14px}
+  .model-export-footer{flex-wrap:wrap}
 }
 
 /* ---------- 浮动缩放胶囊（画布右下角，主视图 / 编辑器共用样式） ---------- */
@@ -1762,7 +1913,9 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   .workspace-brand strong{font-size:12px}
   .workspace-toolbar{padding:0 18px}
   .workspace-toolbar-note{display:none}
-  .desktop-open{min-width:180px}
+}
+@media(max-width:480px){
+  .empty-actions{grid-template-columns:minmax(0,1fr)}
 }
 
 /* Compact toolbar search and modeless advanced find window. */

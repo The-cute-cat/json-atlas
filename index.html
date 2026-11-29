@@ -11,6 +11,8 @@
 </head>
 <body>
 
+<nav id="webMenuBar" aria-label="应用菜单" hidden></nav>
+
 <section id="landing" aria-label="工作区">
   <aside class="workspace-sidebar">
     <div class="workspace-brand"><img src="/src/assets/app-icon.png" alt="" /><div><strong>JSON Atlas</strong><span>数据阅读器</span></div></div>
@@ -67,20 +69,19 @@
     </div>
     <button id="editorClose" class="template-only" type="button">退出模板编辑</button>
 
-    <button id="moreBtn" class="icon-btn" title="更多">⋯</button>
+    <div hidden>
+      <button id="switchViewBtn" title="切换当前文件的查看方式">IDE 视图</button>
+      <button id="editModeBtn" aria-pressed="false">编辑模式</button>
+      <button id="designModeBtn" aria-pressed="false">设计模式</button>
+      <button id="undoEditBtn" disabled>撤销修改</button>
+      <button id="redoEditBtn" disabled>重做修改</button>
+      <button id="saveBtn" disabled title="保存修改">保存</button>
+      <button id="saveCopyBtn" disabled title="另存为副本">另存为…</button>
+      <button id="formatIdeBtn" disabled title="格式化文档">格式化文档</button>
+    </div>
 
+    <button id="moreBtn" class="icon-btn" title="更多">⋯</button>
     <div id="moreMenu">
-      <div id="documentActions">
-        <button id="switchViewBtn" title="切换当前文件的查看方式">IDE 视图</button>
-        <button id="editModeBtn" aria-pressed="false">编辑模式</button>
-        <button id="designModeBtn" aria-pressed="false">设计模式</button>
-        <button id="undoEditBtn" disabled>撤销修改</button>
-        <button id="redoEditBtn" disabled>重做修改</button>
-        <button id="saveBtn" disabled title="保存修改">保存</button>
-        <button id="saveCopyBtn" disabled title="另存为副本">另存为…</button>
-        <button id="formatIdeBtn" disabled title="格式化文档">格式化文档</button>
-        <div class="ctx-sep"></div>
-      </div>
       <button id="modelExportBtn" type="button" hidden>导出数据类…</button>
       <button id="recordTemplateBtn" title="以当前展开状态为模板">记录当前展开为模板</button>
       <button id="editorBtn" title="编辑模板：显示/隐藏字段">模板编辑…</button>
@@ -182,57 +183,84 @@
   </div>
 </dialog>
 <dialog id="modelExportDialog" class="value-edit-dialog" aria-labelledby="modelExportTitle">
-  <h2 id="modelExportTitle">导出数据类</h2>
   <form id="modelExportForm">
-    <div class="edit-type-row">
-      <label for="modelExportLanguage">编程语言</label>
-      <select id="modelExportLanguage" aria-describedby="modelExportHint">
-        <option value="java">Java</option>
-        <option value="kotlin">Kotlin</option>
-        <option value="typescript">TypeScript</option>
-        <option value="csharp">C#</option>
-        <option value="python">Python</option>
-        <option value="go">Go</option>
-        <option value="rust">Rust</option>
-      </select>
-    </div>
-    <div class="edit-type-row">
-      <label for="modelExportName">根类型名称</label>
-      <input id="modelExportName" type="text" maxlength="96" autocomplete="off" />
-    </div>
-    <div id="modelExportJava">
-      <div class="edit-type-row">
-        <label for="modelExportBoolean">Java 布尔字段的 is 前缀</label>
-        <select id="modelExportBoolean">
-          <option value="preserve">保留原字段命名</option>
-          <option value="strip">去掉 is 前缀</option>
-          <option value="prefix">加上 is 前缀</option>
-        </select>
+    <header class="model-export-header">
+      <div>
+        <h2 id="modelExportTitle">导出数据类</h2>
+        <p id="modelExportSample" class="s-hint"></p>
       </div>
+      <button id="modelExportClose" class="icon-chip" type="button" aria-label="关闭">×</button>
+    </header>
+    <div class="model-export-body">
+      <div class="model-export-settings">
+        <div class="model-export-fields">
+          <label>
+            <span>目标语言</span>
+            <select id="modelExportLanguage" aria-describedby="modelExportHint">
+              <option value="java">Java</option>
+              <option value="kotlin">Kotlin</option>
+              <option value="typescript">TypeScript</option>
+              <option value="csharp">C#</option>
+              <option value="python">Python</option>
+              <option value="go">Go</option>
+              <option value="rust">Rust</option>
+            </select>
+          </label>
+          <label>
+            <span>根类型名称</span>
+            <input id="modelExportName" type="text" maxlength="96" autocomplete="off" spellcheck="false" autofocus />
+          </label>
+        </div>
+        <section class="model-export-common" aria-labelledby="modelExportCommonTitle">
+          <h3 id="modelExportCommonTitle">常用设置</h3>
+          <div id="modelExportCommonOptions"></div>
+          <label class="edit-type-row" id="modelExportJava">
+            <span>Java 布尔字段的 is 前缀</span>
+            <select id="modelExportBoolean">
+              <option value="preserve">保留原字段命名</option>
+              <option value="strip">去掉 is 前缀</option>
+              <option value="prefix">加上 is 前缀</option>
+            </select>
+          </label>
+          <label class="edit-type-row" id="modelExportKotlin" hidden><span>使用可变属性（var）</span><span class="switch"><input id="modelExportMutable" type="checkbox" /><span class="slider"></span></span></label>
+          <label class="edit-type-row" id="modelExportTypeScript" hidden><span>使用 type 代替 interface</span><span class="switch"><input id="modelExportAlias" type="checkbox" /><span class="slider"></span></span></label>
+          <p id="modelExportHint" class="s-hint"></p>
+        </section>
+        <details id="modelExportAdvanced">
+          <summary>高级设置</summary>
+          <div id="modelExportLanguageOptions"></div>
+          <label class="edit-type-row"><span>识别字符串枚举候选</span><span class="switch"><input id="modelExportEnums" type="checkbox" /><span class="slider"></span></span></label>
+          <label class="edit-type-row"><span>识别日期与时间候选</span><span class="switch"><input id="modelExportDates" type="checkbox" /><span class="slider"></span></span></label>
+          <p class="s-hint">候选识别用于检查样本。生成枚举或时间类型需启用对应的语言选项。</p>
+          <p id="modelExportDiagnostics" class="s-hint" role="status"></p>
+        </details>
+      </div>
+      <section class="model-export-code" aria-labelledby="modelExportPreviewTitle">
+        <div class="model-preview-heading">
+          <h3 id="modelExportPreviewTitle">代码预览</h3>
+          <code id="modelExportPreviewFilename" hidden></code>
+          <button id="modelExportCopy" class="tf-btn" type="button">复制代码</button>
+        </div>
+        <div id="modelExportCodeViewport" tabindex="0" role="region" aria-labelledby="modelExportPreviewTitle" aria-describedby="modelExportTruncated">
+          <pre id="modelExportLineNumbers" aria-hidden="true"></pre>
+          <pre><code id="modelExportPreview"></code></pre>
+        </div>
+        <div id="modelExportPreviewMeta" class="s-hint" hidden>
+          <span id="modelExportPreviewStats"></span>
+          <span>只读预览</span>
+        </div>
+        <p id="modelExportTruncated" class="s-hint" hidden>预览仅显示开头，复制和导出仍包含完整代码。</p>
+        <p id="modelExportWarnings" class="s-hint" role="status"></p>
+        <p id="modelExportError" class="search-error" role="alert" hidden></p>
+      </section>
     </div>
-    <label class="edit-type-row" id="modelExportKotlin" hidden><span>使用可变属性（var）</span><input id="modelExportMutable" type="checkbox" /></label>
-    <label class="edit-type-row" id="modelExportTypeScript" hidden><span>使用 type 代替 interface</span><input id="modelExportAlias" type="checkbox" /></label>
-    <div id="modelExportLanguageOptions"></div>
-    <p id="modelExportSample" class="s-hint"></p>
-    <details id="modelExportAdvanced">
-      <summary>高级推断选项</summary>
-      <label class="edit-type-row"><span>识别字符串枚举候选</span><input id="modelExportEnums" type="checkbox" /></label>
-      <label class="edit-type-row"><span>识别日期与时间候选</span><input id="modelExportDates" type="checkbox" /></label>
-      <p id="modelExportDiagnostics" class="s-hint" role="status"></p>
-    </details>
-    <div class="model-preview-heading">
-      <label for="modelExportPreview">代码预览</label>
-      <button id="modelExportCopy" type="button">复制代码</button>
-    </div>
-    <textarea id="modelExportPreview" readonly spellcheck="false" aria-describedby="modelExportHint"></textarea>
-    <p id="modelExportTruncated" class="s-hint" hidden>预览仅显示开头，复制和导出仍包含完整代码。</p>
-    <p id="modelExportHint" class="s-hint"></p>
-    <p id="modelExportWarnings" class="s-hint" role="status"></p>
-    <p id="modelExportError" class="search-error" role="alert" hidden></p>
-    <div class="edit-actions">
-      <button id="modelExportCancel" type="button">取消</button>
-      <button id="modelExportSave" type="submit">导出</button>
-    </div>
+    <footer class="model-export-footer">
+      <p id="modelExportFilename" class="s-hint" role="status"></p>
+      <div class="edit-actions">
+        <button id="modelExportCancel" type="button">取消</button>
+        <button id="modelExportSave" type="submit">导出</button>
+      </div>
+    </footer>
   </form>
 </dialog>
 <dialog id="saveConflictDialog" class="value-edit-dialog" aria-labelledby="saveConflictTitle">

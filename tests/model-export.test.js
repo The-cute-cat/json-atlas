@@ -77,3 +77,35 @@ test('advanced options produce the selected library, schemas and compatible deri
   assert.match(csharp.text, /EnumMember\(Value = "ready"\)/);
   assert.doesNotMatch(csharp.text, /System.Text.Json/);
 });
+
+test('Rust renames reserved keywords without losing original JSON keys or colliding with other fields', () => {
+  const {text} = generateModel({try:1, try_2:2, abstract:3, gen:4, self:5}, {
+    language:'rust', rustNaming:'snake_case'
+  });
+  assert.match(text, /#\[serde\(rename = "try"\)\]\n    pub try_2: i64,/);
+  assert.match(text, /#\[serde\(rename = "try_2"\)\]\n    pub try_2_2: i64,/);
+  for(const field of ['abstract','gen','self']){
+    assert.ok(text.includes(`#[serde(rename = "${field}")]\n    pub ${field}_2: i64,`));
+  }
+});
+
+test('Go imports time only for inferred types, including array elements and scalar roots', () => {
+  const options = {language:'go', timeTypes:true};
+  const stamp = '2025-01-01T00:00:00Z';
+  for(const sample of [{'time.Time':true}, {'a,time.Time':true}, {day:'2025-01-01'}]){
+    assert.doesNotMatch(generateModel(sample, options).text, /import "time"/);
+  }
+  assert.match(generateModel({stamps:[stamp]}, options).text, /import "time"[\s\S]+Stamps \[\]time\.Time/);
+  assert.match(generateModel(stamp, options).text, /import "time"[\s\S]+type Root = time\.Time/);
+});
+
+test('Java Record counts constructor slots for primitive, boxed and nested fields', () => {
+  const integers = count => Object.fromEntries(Array.from({length:count}, (_, index) => ['n' + index, index]));
+  const options = {javaStyle:'record'};
+  assert.match(generateModel({...integers(126), score:0.5}, options).text, /public record Root/);
+  assert.throws(() => generateModel({...integers(127), ready:true}, options), /Root.*parameter limit|Root.*参数上限/);
+  assert.throws(() => generateModel([{details:integers(128)}], options), /RootItemDetails.*parameter limit|RootItemDetails.*参数上限/);
+  assert.match(generateModel(integers(254), {...options, javaNumbers:'boxed'}).text, /public record Root/);
+  assert.throws(() => generateModel(integers(255), {...options, javaNumbers:'boxed'}), /Root.*parameter limit|Root.*参数上限/);
+  assert.match(generateModel(integers(128), {javaStyle:'plain'}).text, /public class Root/);
+});

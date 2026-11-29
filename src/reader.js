@@ -231,11 +231,10 @@ function formatIde(){
     showToast(t('无法格式化：') + error.message);
   }
 }
-function syncDocumentMenu(){
-  if(!desktop) return;
+function documentMenuState(){
   const doc = activeDoc();
   const actions = {'switch-view':'switchView','edit-mode':'editMode','design-mode':'designMode','undo-edit':'undo','redo-edit':'redo','format-json':'format'};
-  updateDocumentMenu([
+  return [
     ['switch-view','switchViewBtn'], ['edit-mode','editModeBtn'], ['design-mode','designModeBtn'],
     ['undo-edit','undoEditBtn'], ['redo-edit','redoEditBtn'], ['save','saveBtn'], ['save-copy','saveCopyBtn'], ['format-json','formatIdeBtn']
   ].map(([id, buttonId]) => {
@@ -252,7 +251,11 @@ function syncDocumentMenu(){
     {id:'settings',text:t('设置…'),shortcut:shortcutText('settings'),enabled:!templateEditing},
     {id:'about',text:t('关于 JSON Atlas'),shortcut:macPlatform ? null : shortcutText('about'),enabled:!templateEditing},
     {id:'check-update',enabled:!templateEditing}
-  ], macPlatform ? [copyNodeMenuState()] : []));
+  ]);
+}
+
+function syncDocumentMenu(){
+  if(desktop) updateDocumentMenu(documentMenuState().concat(macPlatform ? [copyNodeMenuState()] : []));
 }
 
 function resizeNodeEditor(){
@@ -4704,7 +4707,6 @@ editorVisibilityBtn.addEventListener('click', () => {
 
 
 /* Value editing works on an independent document revision. */
-document.getElementById('documentActions').hidden = desktop;
 document.getElementById('ideInput').addEventListener('input', e => {
   if(e.isComposing) return;
   const group = ['insertText','deleteContentBackward','deleteContentForward'].includes(e.inputType) ? e.inputType : null;
@@ -4937,12 +4939,16 @@ const modelExportName = document.getElementById('modelExportName');
 const modelExportBoolean = document.getElementById('modelExportBoolean');
 const modelExportSave = document.getElementById('modelExportSave');
 const modelExportCancel = document.getElementById('modelExportCancel');
+const modelExportClose = document.getElementById('modelExportClose');
 const modelExportError = document.getElementById('modelExportError');
 let modelExportDoc;
 let modelPreviewController, modelPreviewTimer, modelPreviewResult;
 const modelPreviewLimit = 80_000;
 const modelExportPreview = document.getElementById('modelExportPreview');
 const modelExportCopy = document.getElementById('modelExportCopy');
+const modelExportFilename = document.getElementById('modelExportFilename');
+const modelExportPreviewFilename = document.getElementById('modelExportPreviewFilename');
+const modelExportPreviewMeta = document.getElementById('modelExportPreviewMeta');
 const modelExportOptions = {
   java:[
     ['javaStyle','代码风格', [['pojo','普通 POJO'], ['lombok','Lombok'], ['record','Record']]],
@@ -4959,6 +4965,15 @@ const modelExportOptions = {
     ['rustOmit','省略空的可选字段'], ['rustDeny','拒绝未知字段'], ['rustPartialEq','派生 PartialEq'], ['rustHash','派生 Hash（类型兼容时）'], ['rustDefault','派生 Default'], ['timeTypes','使用 chrono 时间类型'], ['stringEnums','导出字符串枚举']]
 };
 const modelExportValues = Object.create(null);
+const commonModelOptions = {
+  java:['javaStyle'],
+  kotlin:['kotlinJackson'],
+  typescript:['zod','readonly'],
+  csharp:['csharpNewtonsoft','csharpRecord'],
+  python:['pythonDataclass'],
+  go:['goPackage','goOmit'],
+  rust:['rustNaming','rustOmit']
+};
 const modelOptionControls = new Map();
 const modelExportHints = {
   java:'生成 Jackson 注解。可选 Lombok，也可生成普通 getter 和 setter。',
@@ -4976,7 +4991,9 @@ function syncModelExportOptions(){
   document.getElementById('modelExportKotlin').hidden = language !== 'kotlin';
   document.getElementById('modelExportTypeScript').hidden = language !== 'typescript';
   const group = document.getElementById('modelExportLanguageOptions');
+  const common = document.getElementById('modelExportCommonOptions');
   group.replaceChildren();
+  common.replaceChildren();
   modelOptionControls.clear();
   for(const [key, label, choices] of modelExportOptions[language] || []){
     const row = document.createElement('label');
@@ -5005,8 +5022,18 @@ function syncModelExportOptions(){
       queueModelPreview();
     });
     modelOptionControls.set(key, control);
-    row.append(caption, control);
-    group.appendChild(row);
+    row.appendChild(caption);
+    if(control.type === 'checkbox'){
+      const toggle = document.createElement('span');
+      toggle.className = 'switch';
+      const slider = document.createElement('span');
+      slider.className = 'slider';
+      toggle.append(control, slider);
+      row.appendChild(toggle);
+    }else{
+      row.appendChild(control);
+    }
+    (commonModelOptions[language].includes(key) ? common : group).appendChild(row);
   }
   syncModelExportDependencies();
 }
@@ -5044,16 +5071,46 @@ function readModelExportOptions(){
 function showModelPreviewError(error){
   modelExportError.textContent = error.message || String(error);
   modelExportError.hidden = false;
+  if(!modelPreviewResult) modelExportFilename.textContent = '';
 }
 function stopModelPreview(){
   clearTimeout(modelPreviewTimer);
   modelPreviewController?.abort();
   modelPreviewController = null;
 }
+function clearModelPreview(){
+  modelExportPreview.replaceChildren();
+  document.getElementById('modelExportLineNumbers').textContent = '';
+  modelExportPreviewFilename.hidden = modelExportPreviewMeta.hidden = true;
+}
+function paintModelPreview(source, filename){
+  // Highlight common generated tokens across the supported languages.
+  const tokens = /(?<string>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60[^\x60]*\x60)|(?<comment>\/\/[^\n]*|\/\*[\s\S]*?\*\/|#(?!\[)[^\n]*)|(?<attribute>@[\w.]+|#(?=\[))|(?<keyword>\b(?:import|from|package|use|public|private|protected|class|record|interface|type|export|const|let|val|var|fun|def|struct|enum|fn|impl|pub|static|final|readonly|required|extends|implements|return|new|self|this|true|false|null|None|True|False|void|int|long|double|boolean|string|bool)\b)/g;
+  const parts = [];
+  let offset = 0;
+  for(const match of source.matchAll(tokens)){
+    if(offset < match.index) parts.push(document.createTextNode(source.slice(offset, match.index)));
+    const token = document.createElement('span');
+    token.className = 'model-code-' + Object.keys(match.groups).find(group => match.groups[group] !== undefined);
+    token.textContent = match[0];
+    parts.push(token);
+    offset = match.index + match[0].length;
+  }
+  if(offset < source.length) parts.push(document.createTextNode(source.slice(offset)));
+  modelExportPreview.replaceChildren(...parts);
+  const lineCount = source.replace(/\n$/, '').split('\n').length;
+  document.getElementById('modelExportLineNumbers').textContent = Array.from({length:lineCount}, (_, index) => index + 1).join('\n');
+  const viewport = document.getElementById('modelExportCodeViewport');
+  viewport.scrollTop = viewport.scrollLeft = 0;
+  modelExportPreviewFilename.textContent = filename;
+  modelExportPreviewFilename.hidden = modelExportPreviewMeta.hidden = false;
+  document.getElementById('modelExportPreviewStats').textContent = msg`行数 ${lineCount} · ${formatBytes(new TextEncoder().encode(source).length)}`;
+}
 function queueModelPreview(){
   stopModelPreview();
   modelPreviewResult = null;
-  modelExportPreview.value = '';
+  clearModelPreview();
+  modelExportFilename.textContent = t('正在生成预览…');
   document.getElementById('modelExportTruncated').hidden = true;
   modelExportCopy.disabled = true;
   modelExportError.hidden = true;
@@ -5080,7 +5137,8 @@ async function renderModelPreview(){
     if(doc !== activeDoc() || source !== doc.parsed || !modelExportDialog.open) throw new DOMException('Model export closed', 'AbortError');
     modelPreviewResult = {key, source, model};
     const truncated = model.text.length > modelPreviewLimit;
-    modelExportPreview.value = truncated ? model.text.slice(0, modelPreviewLimit) : model.text;
+    paintModelPreview(truncated ? model.text.slice(0, modelPreviewLimit) : model.text, model.name + '.' + model.extension);
+    modelExportFilename.textContent = msg`导出文件 ${model.name}.${model.extension}`;
     document.getElementById('modelExportTruncated').hidden = !truncated;
     modelExportCopy.disabled = false;
     const {enums, dates} = model.diagnostics;
@@ -5097,7 +5155,10 @@ async function renderModelPreview(){
     if(modelPreviewController === controller) modelPreviewController = null;
   }
 }
-modelExportLanguage.addEventListener('change', () => { syncModelExportOptions(); queueModelPreview(); });
+modelExportLanguage.addEventListener('change', () => {
+  syncModelExportOptions();
+  queueModelPreview();
+});
 modelExportName.addEventListener('input', queueModelPreview);
 for(const id of ['modelExportBoolean','modelExportMutable','modelExportAlias','modelExportEnums','modelExportDates']){
   document.getElementById(id).addEventListener('change', queueModelPreview);
@@ -5111,20 +5172,24 @@ document.getElementById('modelExportBtn').addEventListener('click', () => {
   closeMoreMenu();
   modelExportDoc = doc;
   modelExportName.value = doc.name.replace(/\.[^.]+$/, '');
+  document.getElementById('modelExportAdvanced').open = false;
   const value = doc.parsed;
   document.getElementById('modelExportSample').textContent = Array.isArray(value)
     ? msg`数组 · 完整采样 ${value.length} 项` : t('根据完整 JSON 文档推断');
   modelExportError.hidden = true;
   syncModelExportOptions();
   modelExportDialog.showModal();
+  document.querySelector('.model-export-settings').scrollTop = 0;
+  document.querySelector('.model-export-body').scrollTop = 0;
   queueModelPreview();
 });
 modelExportCancel.addEventListener('click', () => modelExportDialog.close());
+modelExportClose.addEventListener('click', () => modelExportDialog.close());
 modelExportDialog.addEventListener('close', () => {
   if(modelExportDialog.open) return;
   stopModelPreview();
   modelExportDoc = modelPreviewResult = null;
-  modelExportPreview.value = '';
+  clearModelPreview();
 });
 modelExportDialog.addEventListener('cancel', event => {
   if(modelExportSave.disabled) event.preventDefault();
@@ -5134,7 +5199,7 @@ document.getElementById('modelExportForm').addEventListener('submit', async even
   const doc = activeDoc();
   if(doc !== modelExportDoc || !canDesign(doc) || modelExportSave.disabled) return;
   modelExportError.hidden = true;
-  modelExportSave.disabled = modelExportCancel.disabled = true;
+  modelExportSave.disabled = modelExportCancel.disabled = modelExportClose.disabled = true;
   try{
     const {name, extension, text} = await renderModelPreview();
     const filename = `${name}.${extension}`;
@@ -5154,7 +5219,7 @@ document.getElementById('modelExportForm').addEventListener('submit', async even
   }catch(error){
     if(error.name !== 'AbortError') showModelPreviewError(error);
   }finally{
-    modelExportSave.disabled = modelExportCancel.disabled = false;
+    modelExportSave.disabled = modelExportCancel.disabled = modelExportClose.disabled = false;
   }
 });
 
@@ -5929,36 +5994,138 @@ initializeShortcutHints();
 syncDocumentMenu();
 installTooltips(document, window);
 
+function initializeWebMenu(){
+  const bar = document.getElementById('webMenuBar');
+  const groups = [
+    ['文件', [['new-document','新建空白文档'], ['open','打开文件…'], ['close'], ['save'], ['save-copy'], ['export-model','导出数据类…']]],
+    ['编辑', [['edit-mode'], ['design-mode'], ['undo-edit'], ['redo-edit'], ['format-json']]],
+    ['查看', [['switch-view'], ['find','高级查找…'], ['reset'], ['settings']]],
+    ['帮助', [['shortcuts','常用快捷键'], ['about']]]
+  ];
+  let openGroup;
+  const menuState = () => new Map(documentMenuState().concat([
+    {id:'export-model', enabled:!templateEditing && canDesign(activeDoc())},
+    {id:'shortcuts', enabled:!templateEditing}
+  ]).map(item => [item.id, item]));
+
+  function close(restoreFocus = false){
+    if(!openGroup) return;
+    const {trigger, popup} = openGroup;
+    openGroup = null;
+    popup.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    if(restoreFocus) trigger.focus();
+  }
+
+  const menus = groups.map(([label, entries], index) => {
+    const group = document.createElement('div');
+    const trigger = document.createElement('button');
+    const popup = document.createElement('div');
+    group.className = 'web-menu-group';
+    trigger.className = 'web-menu-trigger';
+    trigger.type = 'button';
+    trigger.textContent = t(label);
+    popup.id = 'webMenuPopup' + index;
+    popup.className = 'web-menu-popup';
+    popup.hidden = true;
+    trigger.setAttribute('aria-controls', popup.id);
+    trigger.setAttribute('aria-expanded', 'false');
+
+    const menu = {trigger, popup, open};
+    function open(last = false){
+      close();
+      const state = menuState();
+      const buttons = entries.map(([id, title]) => {
+        const item = state.get(id);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = item.text || t(title);
+        button.disabled = !item.enabled;
+        button.addEventListener('click', () => {
+          close(true);
+          if(menuState().get(id).enabled) runMenuAction(id);
+        });
+        return button;
+      });
+      popup.replaceChildren(...buttons);
+      openGroup = menu;
+      popup.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      const available = buttons.filter(button => !button.disabled);
+      available.at(last ? -1 : 0)?.focus();
+    }
+    trigger.addEventListener('click', () => openGroup === menu ? close(true) : open());
+    group.addEventListener('keydown', event => {
+      const {key, target} = event;
+      if(key === 'Escape' && openGroup === menu){
+        close(true);
+      }else if(key === 'ArrowLeft' || key === 'ArrowRight'){
+        const next = menus[(index + (key === 'ArrowLeft' ? -1 : 1) + menus.length) % menus.length];
+        if(openGroup) next.open();
+        else next.trigger.focus();
+      }else if(target === trigger && (key === 'ArrowDown' || key === 'ArrowUp')){
+        open(key === 'ArrowUp');
+      }else if(openGroup === menu && ['ArrowUp','ArrowDown','Home','End'].includes(key)){
+        const buttons = [...popup.children].filter(button => !button.disabled);
+        const current = buttons.indexOf(target);
+        const next = key === 'Home' ? 0 : key === 'End' ? buttons.length - 1
+          : (current + (key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+        buttons[next]?.focus();
+      }else return;
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    group.append(trigger, popup);
+    bar.appendChild(group);
+    return menu;
+  });
+
+  bar.addEventListener('focusout', event => {
+    if(!bar.contains(event.relatedTarget)) close();
+  });
+  document.addEventListener('pointerdown', event => {
+    if(!bar.contains(event.target)) close();
+  });
+  window.addEventListener('blur', () => close());
+  bar.hidden = false;
+}
+
+if(!desktop) initializeWebMenu();
+
+function runMenuAction(action){
+  if(['valueEditDialog','designTopicDialog','discardEditDialog','deleteTopicDialog','saveConflictDialog'].some(id => document.getElementById(id).open)) return;
+  if(['aboutDialog','updateDialog'].some(id => document.getElementById(id).open)
+    || ['settingsMask','modalMask'].some(id => document.getElementById(id).classList.contains('open'))) return;
+  if(templateEditing){
+    if(action === 'find') openFindPanel();
+    else if(action === 'save') editorSaveBtn.click();
+    else if(action === 'reset') editorView.reset();
+    return;
+  }
+  if(action === 'open') chooseFiles();
+  else if(action === 'new-document') newBlankDocument();
+  else if(action === 'close' && activeDocId) closeDoc(activeDocId);
+  else if(action === 'find') openFindPanel();
+  else if(action === 'reset' && activeDocId) { if(ideActive) setIdeZoom(100); else resetView(); }
+  else if(action === 'settings') openSettings();
+  else if(action === 'about') openAbout();
+  else if(action === 'check-update') openUpdateCheck();
+  else if(action === 'shortcuts') { openSettings(); showSettingsPage(5); }
+  else if(action === 'export-model') document.getElementById('modelExportBtn').click();
+  else if(action === 'switch-view') switchDocumentView();
+  else if(action === 'edit-mode') document.getElementById('editModeBtn').click();
+  else if(action === 'design-mode') document.getElementById('designModeBtn').click();
+  else if(action === 'undo-edit') document.getElementById('undoEditBtn').click();
+  else if(action === 'redo-edit') document.getElementById('redoEditBtn').click();
+  else if(action === 'copy-node' && !ideActive) copyNodeContent(selectedCopyNode);
+  else if(action === 'save') document.getElementById('saveBtn').click();
+  else if(action === 'save-copy') document.getElementById('saveCopyBtn').click();
+  else if(action === 'format-json') formatIde();
+}
+
 (async () => {
   if(!nativeRestore) restoreDesignDrafts();
-  await connectDesktop(openPaths, error => showToast(t('桌面文件入口失败：') + error), action => {
-    if(['valueEditDialog','designTopicDialog','discardEditDialog','deleteTopicDialog','saveConflictDialog'].some(id => document.getElementById(id).open)) return;
-    if(['aboutDialog','updateDialog'].some(id => document.getElementById(id).open)
-      || ['settingsMask','modalMask'].some(id => document.getElementById(id).classList.contains('open'))) return;
-    if(templateEditing){
-      if(action === 'find') openFindPanel();
-      else if(action === 'save') editorSaveBtn.click();
-      else if(action === 'reset') editorView.reset();
-      return;
-    }
-    if(action === 'open') chooseFiles();
-    else if(action === 'new-document') newBlankDocument();
-    else if(action === 'close' && activeDocId) closeDoc(activeDocId);
-    else if(action === 'find') openFindPanel();
-    else if(action === 'reset' && activeDocId) { if(ideActive) setIdeZoom(100); else resetView(); }
-    else if(action === 'settings') openSettings();
-    else if(action === 'about') openAbout();
-    else if(action === 'check-update') openUpdateCheck();
-    else if(action === 'switch-view') switchDocumentView();
-    else if(action === 'edit-mode') document.getElementById('editModeBtn').click();
-    else if(action === 'design-mode') document.getElementById('designModeBtn').click();
-    else if(action === 'undo-edit') document.getElementById('undoEditBtn').click();
-    else if(action === 'redo-edit') document.getElementById('redoEditBtn').click();
-    else if(action === 'copy-node' && !ideActive) copyNodeContent(selectedCopyNode);
-    else if(action === 'save') document.getElementById('saveBtn').click();
-    else if(action === 'save-copy') document.getElementById('saveCopyBtn').click();
-    else if(action === 'format-json') formatIde();
-  });
+  await connectDesktop(openPaths, error => showToast(t('桌面文件入口失败：') + error), runMenuAction);
   if(nativeRestore){
     if(settings.lowMemoryMode){
       const keys = new Set(docs.filter(doc => doc.path).map(docKey));

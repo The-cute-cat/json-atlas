@@ -107,7 +107,7 @@ function reader(storage = new Map(), native = {}) {
   };
   const context = {
     getLanguage, msg, normalizeLanguage, saveLanguage: value => saveLanguage(value, context.localStorage), t, initializeLanguage() {},
-    document, window: { innerWidth: 1440, innerHeight: 900, addEventListener() {} }, navigator: { platform: 'Win32' },
+    document, TextEncoder, window: { innerWidth: 1440, innerHeight: 900, addEventListener() {} }, navigator: { platform: 'Win32' },
     localStorage: {
       get length() { return storage.size; },
       key: index => [...storage.keys()][index] ?? null,
@@ -456,13 +456,24 @@ test('the model export menu saves code using the active designable JSON document
   assert.equal(button.hidden, false);
   button.click();
   assert.equal(elements.get('modelExportDialog').open, true);
+  const changeLanguage = language.listeners.get('change');
+  language.value = 'typescript';
+  changeLanguage();
+  assert.equal(elements.get('modelExportTypeScript').hidden, false);
+  assert.equal(elements.get('modelExportJava').hidden, true);
+  language.value = 'java';
+  changeLanguage();
+  assert.equal(elements.get('modelExportAdvanced').open, false);
+  assert.ok(elements.get('modelExportCommonOptions').children.some(row => row.children[1].children.some(option => option.value === 'record')));
+  assert.ok(elements.get('modelExportLanguageOptions').children.some(row => row.children[1].children.some(option => option.value === 'instant')));
   elements.get('modelExportBoolean').value = 'strip';
   await elements.get('modelExportForm').listeners.get('submit')({preventDefault(){}});
   assert.equal(exports.length, 1);
   const [name, source, original, protectedPaths, extension] = exports[0];
   assert.equal(name, 'Account.java');
   assert.match(source, /private boolean enabled/);
-  assert.equal(source, elements.get('modelExportPreview').value);
+  assert.equal(source, elements.get('modelExportPreview').children.map(part => part.textContent).join(''));
+  assert.match(elements.get('modelExportFilename').textContent, /Account\.java$/);
   assert.equal(original, doc.path);
   assert.deepEqual(Array.from(protectedPaths), [doc.path]);
   assert.equal(extension, 'java');
