@@ -17,6 +17,7 @@ import { normalizeTheme, watchTheme } from '../src/theme.js';
 import { installTooltips } from '../src/tooltips.js';
 import { isMacPlatform, shortcutLabel, shortcutAction, shortcutAlternativeLabel } from '../src/shortcuts.js';
 import { generateModel } from '../src/model-export.js';
+import { highlightModelCode } from '../src/model-highlight.js';
 
 test.before(() => setLanguage('zh-CN'));
 
@@ -121,7 +122,7 @@ function reader(storage = new Map(), native = {}) {
     MAX_FILE_BYTES, MAX_RENDERED_CHILDREN, PAGE_SIZE, searchData, parseDocument, MemoryDataSource, sharedPageCache, normalizeThreshold, needsIndex, AbortController, ViewportWindow, NodeBudget,
     valueAt, replaceValue, editObjectTopic, parseEdit, serializeDocument, ideModel, renderIde, normalizeViewMode, parseIdeText, formatIdeText, ideTextLines, ideProjection, ideRawOffset, ideProjectedEdit, normalizeTheme, watchTheme,
     encodePath: encodeDataPath, normalizePath: normalizeDataPath, isHiddenDataPath, compileSearch,
-    console, Blob, File, manifest, isMacPlatform, shortcutLabel, shortcutAction, shortcutAlternativeLabel, installTooltips, generateModel, ...native
+    console, Blob, File, manifest, isMacPlatform, shortcutLabel, shortcutAction, shortcutAlternativeLabel, installTooltips, generateModel, highlightModelCode, ...native
   };
   const api = runInNewContext(pagingSource + '\n' + source + `
     ;({ buildDoc, resolveDoc, activateDoc, collectSession, saveSession, expandByPaths, expandLevels, expandOne, positionFindPanel,
@@ -472,7 +473,9 @@ test('the model export menu saves code using the active designable JSON document
   const [name, source, original, protectedPaths, extension] = exports[0];
   assert.equal(name, 'Account.java');
   assert.match(source, /private boolean enabled/);
-  assert.equal(source, elements.get('modelExportPreview').children.map(part => part.textContent).join(''));
+  const preview = elements.get('modelExportPreview').textContent; // The DOM harness stores innerHTML as text.
+  assert.match(preview, /<span class="hljs-keyword">private<\/span>/);
+  assert.equal(source, preview.replace(/<\/?span(?: class="[^"]+")?>/g, '').replaceAll('&quot;', '"'));
   assert.match(elements.get('modelExportFilename').textContent, /Account\.java$/);
   assert.equal(original, doc.path);
   assert.deepEqual(Array.from(protectedPaths), [doc.path]);

@@ -1675,7 +1675,24 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   scrollbar-width:thin;
 }
 #modelExportCodeViewport pre{flex-shrink:0;margin:0;padding:12px 14px;font:13px/1.7 Consolas,"Microsoft YaHei",monospace;tab-size:4}
-#modelExportPreview{font:inherit}
+#modelExportPreview{
+  --code-keyword:#8039a5;
+  --code-string:#21834b;
+  --code-attribute:#98601c;
+  --code-type:#205b9c;
+  font:inherit;
+}
+:root[data-theme="dark"] #modelExportPreview{
+  --code-keyword:#d6a1f1;
+  --code-string:#79cb91;
+  --code-attribute:#ebba78;
+  --code-type:#91bdff;
+}
+#modelExportPreview :is(.hljs-keyword,.hljs-literal){color:var(--code-keyword)}
+#modelExportPreview :is(.hljs-string,.hljs-regexp){color:var(--code-string)}
+#modelExportPreview :is(.hljs-attr,.hljs-attribute,.hljs-meta,.hljs-number){color:var(--code-attribute)}
+#modelExportPreview :is(.hljs-type,.hljs-built_in,.hljs-title){color:var(--code-type)}
+#modelExportPreview :is(.hljs-comment,.hljs-quote){color:var(--muted)}
 #modelExportLineNumbers{
   position:sticky;
   left:0;
@@ -1688,13 +1705,6 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   text-align:right;
   user-select:none;
 }
-.model-code-keyword{color:#8039a5}
-.model-code-string{color:#21834b}
-.model-code-attribute{color:#98601c}
-.model-code-comment{color:var(--muted)}
-:root[data-theme="dark"] .model-code-keyword{color:#d6a1f1}
-:root[data-theme="dark"] .model-code-string{color:#79cb91}
-:root[data-theme="dark"] .model-code-attribute{color:#ebba78}
 #modelExportDialog #modelExportPreviewMeta:not([hidden]){display:flex;justify-content:space-between;gap:8px;margin-top:8px}
 #modelExportDialog .s-hint:empty{display:none}
 #modelExportDiagnostics{white-space:pre-line}

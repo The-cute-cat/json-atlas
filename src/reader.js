@@ -18,6 +18,7 @@ import { isMacPlatform, shortcutLabel, shortcutAction, shortcutAlternativeLabel 
 import { MAX_FILE_BYTES, parseDocument, encodeDataPath as encodePath, normalizeDataPath as normalizePath, isHiddenDataPath } from './data.js';
 import { updateDocumentMenu, saveNativeDocument, saveDocumentCopy, guardEditedClose, desktop, readNativeFile, statNativeFile, openIndexedFile, selectNativeFiles, updateWindowTitle, connectDesktop, restartApplication } from './desktop.js';
 import { generateModel } from './model-export.js';
+import { highlightModelCode } from './model-highlight.js';
 
 initializeLanguage(document);
 
@@ -5083,21 +5084,8 @@ function clearModelPreview(){
   document.getElementById('modelExportLineNumbers').textContent = '';
   modelExportPreviewFilename.hidden = modelExportPreviewMeta.hidden = true;
 }
-function paintModelPreview(source, filename){
-  // Highlight common generated tokens across the supported languages.
-  const tokens = /(?<string>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60[^\x60]*\x60)|(?<comment>\/\/[^\n]*|\/\*[\s\S]*?\*\/|#(?!\[)[^\n]*)|(?<attribute>@[\w.]+|#(?=\[))|(?<keyword>\b(?:import|from|package|use|public|private|protected|class|record|interface|type|export|const|let|val|var|fun|def|struct|enum|fn|impl|pub|static|final|readonly|required|extends|implements|return|new|self|this|true|false|null|None|True|False|void|int|long|double|boolean|string|bool)\b)/g;
-  const parts = [];
-  let offset = 0;
-  for(const match of source.matchAll(tokens)){
-    if(offset < match.index) parts.push(document.createTextNode(source.slice(offset, match.index)));
-    const token = document.createElement('span');
-    token.className = 'model-code-' + Object.keys(match.groups).find(group => match.groups[group] !== undefined);
-    token.textContent = match[0];
-    parts.push(token);
-    offset = match.index + match[0].length;
-  }
-  if(offset < source.length) parts.push(document.createTextNode(source.slice(offset)));
-  modelExportPreview.replaceChildren(...parts);
+function paintModelPreview(source, filename, language){
+  modelExportPreview.innerHTML = highlightModelCode(source, language);
   const lineCount = source.replace(/\n$/, '').split('\n').length;
   document.getElementById('modelExportLineNumbers').textContent = Array.from({length:lineCount}, (_, index) => index + 1).join('\n');
   const viewport = document.getElementById('modelExportCodeViewport');
@@ -5137,7 +5125,7 @@ async function renderModelPreview(){
     if(doc !== activeDoc() || source !== doc.parsed || !modelExportDialog.open) throw new DOMException('Model export closed', 'AbortError');
     modelPreviewResult = {key, source, model};
     const truncated = model.text.length > modelPreviewLimit;
-    paintModelPreview(truncated ? model.text.slice(0, modelPreviewLimit) : model.text, model.name + '.' + model.extension);
+    paintModelPreview(truncated ? model.text.slice(0, modelPreviewLimit) : model.text, model.name + '.' + model.extension, options.language);
     modelExportFilename.textContent = msg`导出文件 ${model.name}.${model.extension}`;
     document.getElementById('modelExportTruncated').hidden = !truncated;
     modelExportCopy.disabled = false;

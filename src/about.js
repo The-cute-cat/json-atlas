@@ -1,13 +1,14 @@
 import { msg, t } from './i18n.js';
 import manifest from '../package.json';
 import licenseText from '../LICENSE?raw';
+import highlightLicense from '../node_modules/highlight.js/LICENSE?raw';
 
 const dialog = document.getElementById('aboutDialog');
 const status = document.getElementById('aboutStatus');
 const projectUrl = 'https://github.com/The-cute-cat/json-atlas';
 
 document.getElementById('aboutVersion').textContent = msg`版本 ${manifest.version}`;
-document.getElementById('aboutLicenseText').textContent = licenseText;
+document.getElementById('aboutLicenseText').textContent = `${licenseText.trimEnd()}\n\nHighlight.js\n\n${highlightLicense}`;
 
 export function openAbout() {
   if (dialog.open) return;
