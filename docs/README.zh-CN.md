@@ -10,7 +10,7 @@
 [![CI](https://github.com/The-cute-cat/json-atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/The-cute-cat/json-atlas/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](../LICENSE)
 
-[浏览器试用与项目介绍](https://the-cute-cat.github.io/json-atlas/) · [下载 Windows 安装包](https://github.com/The-cute-cat/json-atlas/releases) · [反馈问题](https://github.com/The-cute-cat/json-atlas/issues/new/choose)
+[浏览器试用与项目介绍](https://the-cute-cat.github.io/json-atlas/) · [下载 Windows 安装包](https://github.com/The-cute-cat/json-atlas/releases) · [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD) · [反馈问题](https://github.com/The-cute-cat/json-atlas/issues/new/choose)
 
 ![JSON Atlas：在树形画布中展开示例接口响应，搜索并定位字段](../assets/screenshots/hero.png)
 
@@ -39,16 +39,19 @@
 
 在线版首次打开需加载站点资源，文件内容在浏览器中处理。试用页可另存为单个 HTML 离线运行；浏览器限制可能影响后台任务。大文件建议使用桌面版，首次索引耗时取决于数据与设备。
 
-已发布版本见 [Releases](https://github.com/The-cute-cat/json-atlas/releases)。改动见 [更新记录](../CHANGELOG.md)，开发与构建说明见 [贡献指南](../CONTRIBUTING.md)。
+已发布版本见 [Releases](https://github.com/The-cute-cat/json-atlas/releases)，稳定版也可从 [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD) 安装。改动见 [更新记录](../CHANGELOG.md)，开发与构建说明见 [贡献指南](../CONTRIBUTING.md)。
 
 ## 下载与安装
 
 [发布页](https://github.com/The-cute-cat/json-atlas/releases) 同时列出稳定版与预发布版。预发布版提供 EXE 安装包和免安装 ZIP，稳定版还提供 MSI。若启动时提示缺少 WebView2，请安装 Microsoft 提供的 Evergreen Runtime 后重试。[下载 WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download)。
 
+稳定版也发布在 [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD)。商店版以 MSIX 包分发，由商店负责更新，显示的版本号是包版本（例如 `1.5.0.0`），与应用内版本（`0.5.0`）不同。
+
 桌面版默认通过 GitHub Releases 每天检查一次正式版本，有新版本时会在应用内提醒。菜单中的「检查更新…」会打开独立弹窗，可查看结果或关闭自动检查。点击提醒会用默认浏览器打开发布页，由你选择安装包。
 
 - 系统要求：Windows 10 / 11（64 位）。界面依赖 Microsoft Edge WebView2 运行时（Windows 11 与较新的 Windows 10 已自带）。
 - 从 [Releases](https://github.com/The-cute-cat/json-atlas/releases) 下载所需版本的 `*-setup.exe` 或 `.msi`，选择一种安装即可。
+- 也可以从 [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD) 安装稳定版。商店版由商店更新，应用内的「检查更新」只面向 GitHub Releases，不会提示商店版本。
 - 支持关联 `.json`、`.jsonl`、`.ndjson`、`.jsonlines`。EXE 安装时可选择关联，MSI 会注册这些文件类型；如系统已有默认应用，可在 Windows 的“打开方式”中选择 JSON Atlas。
 - 免安装试用：[打开浏览器版](https://the-cute-cat.github.io/json-atlas/app.html)。浏览器版与桌面版共用阅读界面，不提供原生磁盘索引与文件关联。
 - 从 EXE 切换到 MSI 时，先卸载旧安装方式，再安装新包。MSI 保留对原有文件类型标识的兼容；如果 Windows 已将格式设为其他应用，请在“设置 → 应用 → 默认应用 → JSON Atlas”中确认默认打开方式。

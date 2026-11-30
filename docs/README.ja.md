@@ -6,13 +6,15 @@
 
 JSON Atlas は、ローカルの JSON、JSONL、NDJSON ファイルを閲覧・編集するオープンソースアプリです。API レスポンスや設定ファイルを展開し、キーや値を検索できます。解析・索引作成・検索は端末内で行われます。
 
-[プロジェクトサイト](https://the-cute-cat.github.io/json-atlas/) · [ブラウザーで試す](https://the-cute-cat.github.io/json-atlas/app.html) · [Windows 版をダウンロード](https://github.com/The-cute-cat/json-atlas/releases) · [問題を報告](https://github.com/The-cute-cat/json-atlas/issues/new/choose)
+[プロジェクトサイト](https://the-cute-cat.github.io/json-atlas/) · [ブラウザーで試す](https://the-cute-cat.github.io/json-atlas/app.html) · [Windows 版をダウンロード](https://github.com/The-cute-cat/json-atlas/releases) · [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD) · [問題を報告](https://github.com/The-cute-cat/json-atlas/issues/new/choose)
 
 ![サンプルの API レスポンスを表示するツリー](../assets/screenshots/hero.png)
 
 ## インストール
 
 Windows 10 / 11（64 ビット）では EXE または MSI を選べます。Microsoft Edge WebView2 が必要です。ポータブル版や、インストールせずに使えるブラウザー版もあります。単一 HTML 版はオフラインで動作します。Apple シリコンと macOS 15 以降向けのプレビューについては、[インストール手順](../README.md#install)を参照してください。
+
+安定版は [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD) からもインストールでき、更新はストアから配信されます。
 
 初回起動時は、優先言語の一覧から最初に対応する言語を選びます。英語と簡体字中国語に対応し、該当する言語がなければ英語を使います。表示言語は **Settings → Appearance and view → Interface language**で変更でき、アプリの再起動またはページの再読み込み後に反映されます。デスクトップ版では **表示 → 設定**、**ファイル → 保存**、**名前を付けて保存**、**表示 → 検索**を使います。
 

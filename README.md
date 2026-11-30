@@ -10,11 +10,11 @@ JSON Atlas is a free, open-source reader and editor for local JSON, JSONL, and N
 [![CI](https://github.com/The-cute-cat/json-atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/The-cute-cat/json-atlas/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-[Project site](https://the-cute-cat.github.io/json-atlas/) · [Try in your browser](https://the-cute-cat.github.io/json-atlas/app.html) · [Download for Windows](https://github.com/The-cute-cat/json-atlas/releases) · [Report an issue](https://github.com/The-cute-cat/json-atlas/issues/new/choose)
+[Project site](https://the-cute-cat.github.io/json-atlas/) · [Try in your browser](https://the-cute-cat.github.io/json-atlas/app.html) · [Download for Windows](https://github.com/The-cute-cat/json-atlas/releases) · [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD) · [Report an issue](https://github.com/The-cute-cat/json-atlas/issues/new/choose)
 
 ![A sample API response on the JSON Atlas tree canvas](assets/screenshots/hero.png)
 
-See [Releases](https://github.com/The-cute-cat/json-atlas/releases) for published builds, the [changelog](CHANGELOG.md) for changes, and the [contribution guide](CONTRIBUTING.md) for build instructions.
+See [Releases](https://github.com/The-cute-cat/json-atlas/releases) for published builds, the [Microsoft Store listing](https://apps.microsoft.com/detail/9NXP62ZFCJXD) for the store edition, the [changelog](CHANGELOG.md) for changes, and the [contribution guide](CONTRIBUTING.md) for build instructions.
 
 On first launch, the interface uses the first supported language in your preferred language list. English and Simplified Chinese are supported, with English as the fallback. In **Settings → Appearance and view → Interface language**, you can choose a language and apply it immediately by restarting the desktop app or refreshing the web app, or apply it later.
 
@@ -45,11 +45,14 @@ The browser edition loads site resources on first visit but processes file conte
 
 The [Releases page](https://github.com/The-cute-cat/json-atlas/releases) includes stable builds and pre-releases. Pre-release Windows builds provide an EXE installer and a portable ZIP. Stable builds also provide an MSI.
 
+Stable Windows builds are also published to the [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD). The store edition is listed as MSIX, updates through Microsoft Store, and shows the package version (for example `1.5.0.0`) rather than the app version (`0.5.0`).
+
 The desktop app checks GitHub Releases daily for new stable versions. **Check for updates** opens a dialog where you can see the result or turn off automatic checks.
 
 | Edition | Requirements and setup |
 | --- | --- |
 | Windows desktop | Windows 10 or 11 (64-bit) and Microsoft Edge WebView2. Choose the EXE or MSI installer from [Releases](https://github.com/The-cute-cat/json-atlas/releases). A portable package is also available and requires WebView2. |
+| Microsoft Store | Windows 10 or 11 (64-bit). Install the stable build from the [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD). Updates are delivered by Microsoft Store, so the in-app check targets GitHub Releases only. |
 | Browser | Open the [browser app](https://the-cute-cat.github.io/json-atlas/app.html). The standalone HTML version can run offline. Saving downloads an edited copy. |
 | macOS preview | Apple silicon and macOS 15 or later. Sign in to GitHub and download the artifact from a successful [preview workflow run](https://github.com/The-cute-cat/json-atlas/actions/workflows/macos-preview.yml). Open the DMG and drag the app into Applications. Gatekeeper may block the preview because it is not notarized. |
 
