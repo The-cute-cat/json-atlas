@@ -110,6 +110,7 @@ async fn indexed_document(
         let wrap = args["wrap"].as_bool().unwrap_or(true);
         let strict = args["strict"].as_bool().unwrap_or(false);
         let reuse = args["reuse"].as_bool().unwrap_or(true);
+        let verify_first = args["verifyFirst"].as_bool().unwrap_or(false);
         let result = tauri::async_runtime::spawn_blocking(move || {
             use std::{
                 cell::Cell,
@@ -129,6 +130,12 @@ async fn indexed_document(
                 &format!("{}-{stamp}-{id_for_job}", std::process::id()),
                 &job_cancel,
                 &|bytes| {
+                    let Some(bytes) = bytes else {
+                        last_progress.set(None);
+                        let _ = emitter
+                            .emit("index-progress", json!({"id":id_for_job,"phase":"verify"}));
+                        return;
+                    };
                     let now = Instant::now();
                     if total_bytes != Some(bytes)
                         && last_progress.get().is_some_and(|last| {
@@ -144,6 +151,7 @@ async fn indexed_document(
                     wrap,
                     strict,
                     reuse,
+                    verify_first,
                 },
             )
         })

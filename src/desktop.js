@@ -43,12 +43,16 @@ export const openReleasePage = () => invoke('open_release_page');
 export const saveDocumentCopy = (name, text, originalPath, protectedPaths = [], codeExtension) =>
   invokeDocument('save_document_copy', { name, text, originalPath, protectedPaths, codeExtension });
 export const saveNativeDocument = (path, text, expectedText) => invokeDocument('save_document', { path, text, expectedText });
-export async function guardEditedClose(hasChanges, confirmDiscard, saveSession) {
-  await getCurrentWebviewWindow().onCloseRequested(async event => {
+export async function guardEditedClose(hasChanges, prepareClose, saveSession) {
+  const window = getCurrentWebviewWindow();
+  await window.onCloseRequested(async event => {
     saveSession();
     if (!hasChanges()) return;
     event.preventDefault();
-    if (await confirmDiscard()) await getCurrentWebviewWindow().destroy();
+    if (await prepareClose()) {
+      saveSession();
+      await window.destroy();
+    }
   });
 }
 const indexRequest = (op, id, args = {}, path = null) => invokeDocument('indexed_document', { op, id, args, path });
@@ -56,13 +60,14 @@ const indexRequest = (op, id, args = {}, path = null) => invokeDocument('indexed
 const indexId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
   byte => byte.toString(16).padStart(2, '0')).join('');
 export const statNativeFile = path => indexRequest('stat', indexId(), {}, path);
-export async function openIndexedFile(file, { signal, progress = () => {}, wrap, strict, reuse = true }) {
+export async function openIndexedFile(file, { signal, progress = () => {}, verifying = () => {}, wrap, strict, reuse = true, verifyFirst = false }) {
   const id = indexId();
   signal.throwIfAborted();
   const unlisten = await listen('index-progress', event => {
     if (event.payload.id !== id) return;
     // Retry after the first checkpoint if cancellation raced job registration.
     if (signal.aborted) indexRequest('cancel', id).catch(console.error);
+    else if(event.payload.phase === 'verify') verifying();
     else progress(event.payload.bytes);
   });
   const cancel = () => indexRequest('cancel', id).catch(console.error);
@@ -70,7 +75,7 @@ export async function openIndexedFile(file, { signal, progress = () => {}, wrap,
   let opening;
   try {
     signal.throwIfAborted();
-    opening = indexRequest('open', id, { wrap, strict, reuse }, file.path);
+    opening = indexRequest('open', id, { wrap, strict, reuse, verifyFirst }, file.path);
     signal.addEventListener('abort', cancel, { once: true });
     const info = await opening;
     if (signal.aborted) { await indexRequest('close', id); signal.throwIfAborted(); }

@@ -424,6 +424,9 @@ test('language changes prompt for a desktop restart and respect unsaved edits', 
   const doc = api.buildDoc('{"test":1}', 'edited.json', 10);
   api.add(doc);
   doc.dirty = true;
+  const askSave = elements.get('optAskSaveOnClose');
+  askSave.checked = true;
+  askSave.listeners.get('change')();
   change('zh-CN');
   assert.equal(dialog.open, false);
   change('en');
@@ -439,6 +442,88 @@ test('language changes prompt for a desktop restart and respect unsaved edits', 
   elements.get('discardEditConfirm').click();
   await confirmed;
   assert.equal(restarts, 1);
+});
+
+test('closing the desktop app caches and restores unsaved ordinary and invalid IDE drafts by default', async () => {
+  const storage = new Map();
+  let prepareClose;
+  const writes = [];
+  const native = {
+    desktop:true, updateDocumentMenu(){},
+    guardEditedClose:async (_hasChanges, prepare) => { prepareClose = prepare; },
+    saveNativeDocument:async (...args) => writes.push(args)
+  };
+  const old = '{"value":1}';
+  const first = reader(storage, native);
+  first.api.configure({viewMode:'ide'});
+  const valid = first.api.buildDoc(old, 'valid.json', old.length);
+  const invalid = first.api.buildDoc(old, 'invalid.json', old.length);
+  for(const doc of [valid, invalid]){
+    doc.path = `D:/${doc.name}`;
+    first.api.add(doc);
+    first.api.activateDoc(doc.id);
+    first.api.applyIdeChange(doc === valid ? '{"value":2}' : '{"value":');
+  }
+  assert.equal(await prepareClose(), true);
+  assert.notEqual(first.elements.get('discardEditDialog').open, true);
+  assert.equal(writes.length, 0);
+
+  const reopened = reader(storage, native);
+  const [restored, broken] = reopened.api.allDocs();
+  assert.equal(restored.dirty, true);
+  assert.equal(restored.path, valid.path);
+  assert.equal(restored.text, '{"value":2}');
+  assert.equal(broken.ideDraft, '{"value":');
+  assert.ok(broken.ideError);
+  reopened.api.activateDoc(restored.id);
+  await reopened.api.saveCurrentDocument();
+  assert.deepEqual(writes, [[valid.path, '{"value":2}', old]]);
+  assert.equal(restored.dirty, false);
+});
+
+test('the desktop close prompt can save before exiting', async () => {
+  let prepareClose;
+  const writes = [];
+  const {api, elements} = reader(new Map(), {
+    desktop:true, updateDocumentMenu(){},
+    guardEditedClose:async (_hasChanges, prepare) => { prepareClose = prepare; },
+    saveNativeDocument:async (...args) => writes.push(args)
+  });
+  const doc = api.buildDoc('{}', 'edited.json', 2);
+  doc.path = 'D:/edited.json';
+  api.configure({viewMode:'ide', askSaveOnClose:true});
+  api.add(doc);
+  api.activateDoc(doc.id);
+  api.applyIdeChange('{"edited":true}');
+  const closing = prepareClose();
+  assert.equal(elements.get('discardEditDialog').open, true);
+  assert.equal(elements.get('saveEditsOnClose').hidden, false);
+  elements.get('saveEditsOnClose').click();
+  assert.equal(await closing, true);
+  assert.deepEqual(writes, [[doc.path, '{"edited":true}', '{}']]);
+  assert.equal(doc.dirty, false);
+});
+
+test('failed draft caching leaves the desktop app and the unsaved document open', async () => {
+  class FullDraftStorage extends Map {
+    set(key, value){
+      if(key.startsWith('json-atlas_design-draft_v1:')) throw new Error('Quota exceeded');
+      return super.set(key, value);
+    }
+  }
+  let prepareClose;
+  const {api, elements} = reader(new FullDraftStorage(), {
+    desktop:true, updateDocumentMenu(){},
+    guardEditedClose:async (_hasChanges, prepare) => { prepareClose = prepare; }
+  });
+  const doc = api.buildDoc('{"edited":true}', 'edited.json', 15);
+  doc.dirty = true;
+  api.add(doc);
+  api.activateDoc(doc.id);
+  assert.equal(await prepareClose(), false);
+  assert.equal(api.state().doc, doc);
+  assert.equal(doc.dirty, true);
+  assert.match(elements.get('toast').textContent, /无法缓存所有未保存的修改/);
 });
 
 test('the model export menu saves code using the active designable JSON document', async () => {
@@ -1815,6 +1900,64 @@ test('native opening chooses disk indexing above threshold and keeps that source
   assert(nodeKeys(elements.get('tree')).includes('value'));
   assert.equal(elements.get('loadingStatus').hidden, true);
   api.closeDoc(doc.id); assert.equal(calls.at(-1), 'close');
+});
+
+test('cached index verification keeps a browsable preview locked until the hash matches', async () => {
+  const verification = Promise.withResolvers();
+  const memory = new MemoryDataSource({ value:42 });
+  const source = new IndexedDataSource(async (op, _id, args) => {
+    if(op === 'page') return memory.getChildren(args.path, args);
+    if(op === 'verify') return verification.promise;
+  }, 'pending-index', {root:memory.getRoot(), kind:'json', records:0, badCount:0, commentCount:0, verificationPending:true});
+  const {api, elements, flush} = reader(new Map(), {
+    statNativeFile:async path => ({path, name:'large.json', size:70 * 1024 ** 2}),
+    openIndexedFile:async (_metadata, options) => {
+      assert.equal(options.verifyFirst, false);
+      return source;
+    }
+  });
+  await api.loadFile({path:'D:/large.json'});
+  await flush();
+  const tree = elements.get('tree');
+  await tree.firstElementChild._ensureChildren();
+  assert.ok(nodeKeys(tree).includes('value'));
+  assert.equal(elements.get('indexPreviewStatus').hidden, false);
+  assert.equal(elements.get('readerToolbar').inert, true);
+  assert.equal(elements.get('modalCopyBtn').disabled, true);
+
+  verification.resolve(true);
+  await new Promise(setImmediate);
+  assert.equal(elements.get('indexPreviewStatus').hidden, true);
+  assert.equal(elements.get('readerToolbar').inert, false);
+  assert.equal(elements.get('modalCopyBtn').disabled, false);
+  assert.ok(nodeKeys(tree).includes('value'));
+});
+
+test('disabling cache previews keeps the new document hidden until native verification finishes', async () => {
+  const opening = Promise.withResolvers();
+  const memory = new MemoryDataSource({ value:42 });
+  const {api, elements} = reader(new Map(), {
+    statNativeFile:async path => ({path, name:'large.json', size:70 * 1024 ** 2}),
+    openIndexedFile:async (_metadata, options) => {
+      assert.equal(options.verifyFirst, true);
+      options.verifying();
+      return opening.promise;
+    }
+  });
+  api.configure({previewIndexVerification:false});
+  const load = api.loadFile({path:'D:/large.json'});
+  await new Promise(setImmediate);
+  assert.equal(elements.get('loadingStatus').hidden, false);
+  assert.match(elements.get('loadingLabel').textContent, /正在核验索引缓存/);
+  assert.equal(elements.get('tree').firstElementChild, null);
+
+  opening.resolve(new IndexedDataSource(async () => true, 'verified-index', {
+    root:memory.getRoot(), kind:'json', records:0, badCount:0, commentCount:0, verificationPending:false
+  }));
+  await load;
+  assert.equal(elements.get('loadingStatus').hidden, true);
+  assert.equal(elements.get('indexPreviewStatus').hidden, true);
+  assert.ok(elements.get('tree').firstElementChild);
 });
 
 test('native opening at the threshold retains the ordinary worker parser', async () => {

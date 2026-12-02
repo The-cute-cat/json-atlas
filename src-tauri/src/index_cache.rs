@@ -305,6 +305,7 @@ pub(crate) struct Options {
     pub wrap: bool,
     pub strict: bool,
     pub reuse: bool,
+    pub verify_first: bool,
 }
 
 pub(crate) fn open(
@@ -312,13 +313,14 @@ pub(crate) fn open(
     dir: &Path,
     generation: &str,
     cancel: &AtomicBool,
-    progress: &dyn Fn(u64),
+    progress: &dyn Fn(Option<u64>),
     options: Options,
 ) -> Result<(Indexed, serde_json::Value)> {
     let Options {
         wrap,
         strict,
         reuse,
+        verify_first,
     } = options;
     let entry = if reuse {
         fs::canonicalize(path).ok().and_then(|canonical| {
@@ -340,11 +342,14 @@ pub(crate) fn open(
             // Size mismatches never need a hash. Known metadata changes require
             // confirmation before exposing byte offsets from an older version.
             let matched = stamp.size == manifest.stamp.size;
-            let confirm = matched && (stamp.modified.is_none() || stamp != manifest.stamp);
+            let confirm =
+                matched && (verify_first || stamp.modified.is_none() || stamp != manifest.stamp);
             let eligible = matched
-                && (!confirm
-                    || hash_file(Path::new(path), &stamp, cancel)
-                        .is_ok_and(|hash| hash == manifest.hash));
+                && (!confirm || {
+                    progress(None);
+                    hash_file(Path::new(path), &stamp, cancel)
+                        .is_ok_and(|hash| hash == manifest.hash)
+                });
             if cancel.load(Ordering::Acquire) {
                 return Err(NativeError::localized("Cancelled", "已取消"));
             }
@@ -353,7 +358,8 @@ pub(crate) fn open(
                 .flatten()
             {
                 if let Ok(mut doc) = restore(path, index.clone(), &stamp, &manifest) {
-                    if let Ok(info) = doc.info(wrap, strict) {
+                    if let Ok(mut info) = doc.info(wrap, strict) {
+                        info["verificationPending"] = serde_json::json!(!confirm);
                         doc.cache = Some(Session {
                             entry: Entry(entry.0.clone()),
                             generation: manifest.generation,
@@ -391,7 +397,7 @@ pub(crate) fn open(
         || dir.join(format!("{generation}.idx")),
         |s| s.entry.index(generation),
     );
-    let mut doc = Indexed::open(path, index, cancel, progress)?;
+    let mut doc = Indexed::open(path, index, cancel, &|bytes| progress(Some(bytes)))?;
     let info = doc.info(wrap, strict)?;
     doc.cache = session;
     Ok((doc, info))
@@ -544,11 +550,16 @@ mod tests {
                 &self.dir,
                 generation,
                 &AtomicBool::new(false),
-                &|_| scanned.set(scanned.get() + 1),
+                &|bytes| {
+                    if bytes.is_some() {
+                        scanned.set(scanned.get() + 1);
+                    }
+                },
                 Options {
                     wrap: true,
                     strict: false,
                     reuse,
+                    verify_first: false,
                 },
             )
             .unwrap();
@@ -642,6 +653,50 @@ mod tests {
         let (doc, scanned) = fixture.open("always", false);
         assert!(scanned > 0);
         assert!(doc.cache.is_none());
+    }
+
+    #[test]
+    fn verify_first_withholds_cached_offsets_until_the_hash_matches() {
+        let fixture = Fixture::new("json", "[1]");
+        let (doc, _) = fixture.open("original", true);
+        let saved = doc.index_path.clone();
+        let modified = doc.modified.unwrap();
+        assert!(verify(&Mutex::new(doc)).unwrap());
+
+        let reopen = |generation| {
+            let checked = std::cell::Cell::new(false);
+            let (doc, info) = open(
+                fixture.path.to_str().unwrap(),
+                &fixture.dir,
+                generation,
+                &AtomicBool::new(false),
+                &|bytes| {
+                    if bytes.is_none() {
+                        checked.set(true);
+                    }
+                },
+                Options {
+                    wrap: true,
+                    strict: false,
+                    reuse: true,
+                    verify_first: true,
+                },
+            )
+            .unwrap();
+            assert!(checked.get());
+            assert_ne!(info["verificationPending"], json!(true));
+            doc
+        };
+        assert_eq!(reopen("matching").index_path, saved);
+
+        fs::write(&fixture.path, "[2]").unwrap();
+        OpenOptions::new()
+            .write(true)
+            .open(&fixture.path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert_ne!(reopen("changed").index_path, saved);
     }
 
     #[test]

@@ -203,7 +203,7 @@ function applyIdeChange(text, inputType){
     const resolved = resolveDoc(doc); doc.data = resolved.data; parsedData = doc.data;
     // Tree rendering refreshes its source when switching back; IDE search uses raw lines.
   } catch(error){ doc.ideError = error.message; }
-  persistDesignDraft(doc);
+  persistDraft(doc);
   searchGeneration++; focusGeneration++; matches = []; currentMatchIndex = -1;
   setSearchCount(''); nextMatchBtn.disabled = true; prevMatchBtn.disabled = true;
   renderIdeBuffer(doc); updateDocHeader(doc); syncEditing();
@@ -235,7 +235,7 @@ function formatIde(){
 function documentMenuState(){
   const doc = activeDoc();
   const actions = {'switch-view':'switchView','edit-mode':'editMode','design-mode':'designMode','undo-edit':'undo','redo-edit':'redo','format-json':'format'};
-  return [
+  const items = [
     ['switch-view','switchViewBtn'], ['edit-mode','editModeBtn'], ['design-mode','designModeBtn'],
     ['undo-edit','undoEditBtn'], ['redo-edit','redoEditBtn'], ['save','saveBtn'], ['save-copy','saveCopyBtn'], ['format-json','formatIdeBtn']
   ].map(([id, buttonId]) => {
@@ -253,6 +253,10 @@ function documentMenuState(){
     {id:'about',text:t('关于 JSON Atlas'),shortcut:macPlatform ? null : shortcutText('about'),enabled:!templateEditing},
     {id:'check-update',enabled:!templateEditing}
   ]);
+  if(indexPreviewActive()){
+    for(const item of items) if(item.id !== 'close') item.enabled = false;
+  }
+  return items;
 }
 
 function syncDocumentMenu(){
@@ -314,8 +318,12 @@ function syncDocumentView(doc, {active, canUseIde, large} = documentViewState(do
   syncDocumentMenu();
 }
 
-function confirmDiscardEdits(){
+function confirmDiscardEdits(appExit = false){
   if(discardResolver) return Promise.resolve(false);
+  document.getElementById('saveEditsOnClose').hidden = !appExit;
+  document.getElementById('discardEditMessage').textContent = appExit
+    ? t('关闭应用前，是否保存所有未保存的文件？')
+    : t('关闭后会丢弃工作副本中的修改。可先取消并保存或另存为。');
   document.getElementById('discardEditDialog').showModal();
   return new Promise(resolve => { discardResolver = resolve; });
 }
@@ -384,7 +392,7 @@ function toggleDesignMode(){
     doc.viewOverride = 'tree';
     doc.ideDraft = undefined;
     editMode = false;
-    persistDesignDraft(doc);
+    persistDraft(doc);
   }
   activateDoc(doc.id);
   saveSession();
@@ -531,7 +539,7 @@ function commitTopicEdit({doc, path}, action, name){
   setEditedText(doc, text, size);
   doc.dirty = true;
   doc.searchQuery = '';
-  persistDesignDraft(doc);
+  persistDraft(doc);
   activateDoc(doc.id, selection);
   viewport.focus({preventScroll:true});
 }
@@ -614,7 +622,7 @@ function applyNodeEdit(){
   // Export omits skipped JSONL lines; the loaded document retains its diagnostics.
   doc.searchQuery = '';
   editingNode = null; document.getElementById('valueEditDialog').close();
-  persistDesignDraft(doc);
+  persistDraft(doc);
   activateDoc(doc.id, doc.design ? state.path : null);
   if(doc.design) viewport.focus({preventScroll:true});
 }
@@ -665,7 +673,7 @@ let selectedSearchPath = null;
 let selectedCopyNode = null;
 function copyNodeMenuState(){
   return {id:'copy-node',text:t('复制选中节点内容'),shortcut:shortcutText('copyNode'),
-    enabled:!templateEditing && !ideActive && !!selectedCopyNode?.isConnected};
+    enabled:!indexPreviewActive() && !templateEditing && !ideActive && !!selectedCopyNode?.isConnected};
 }
 function selectCopyNode(node){
   const changed = selectedCopyNode !== node;
@@ -687,6 +695,9 @@ const fileRail = document.getElementById('fileRail');
 const loadingStatus = document.getElementById('loadingStatus');
 const loadingLabel = document.getElementById('loadingLabel');
 const loadingProgress = document.getElementById('loadingProgress');
+const indexPreviewStatus = document.getElementById('indexPreviewStatus');
+const indexPreviewLabel = document.getElementById('indexPreviewLabel');
+const readerToolbar = document.getElementById('readerToolbar');
 const docError = document.getElementById('docError');
 
 const zoomOutBtn = document.getElementById('zoomOutBtn');
@@ -762,6 +773,7 @@ const badLinesPreview = list => list.slice(0, 10)
 /* 按当前 settings 把文档折算成可渲染状态：{data, rootLabel, sub, warn} 或 {error} */
 function resolveDoc(doc){
   if(missingWithoutContents(doc)) return {error:doc.error};
+  if(doc.indexLoadError) return {error:doc.indexLoadError};
   if(doc.source?.indexed){
     const info = doc.source.info;
     if(settings.strictJsonl && info.kind === 'jsonl' && info.badCount + info.commentCount > 0){
@@ -837,7 +849,7 @@ function snapshotDoc(){
       .map(node => [node.dataset.path, node._pageStart]));
     if(lastViewState) doc.view = { ...lastViewState };
   }
-  doc.searchQuery = searchInput.value || '';
+  if(!doc.indexRebuild) doc.searchQuery = searchInput.value || '';
   doc.data = parsedData;
   doc.rootLabel = currentRootLabel;
 }
@@ -1007,7 +1019,7 @@ function activateDoc(id, designPath = null){
       if(activeDocId !== doc.id || activation !== expansionGeneration) return;
       if(doc.view) applySessionView(doc.view);
     }
-    if(doc.searchQuery){
+    if(doc.searchQuery && !doc.indexRebuild){
       searchInput.value = doc.searchQuery;
       quickSearchInput.value = doc.searchQuery;
       searchTree(doc.searchQuery);
@@ -1029,7 +1041,7 @@ function closeDoc(id){
     confirmDiscardEdits().then(ok => { if(ok){ closing.dirty = false; closeDoc(id); } });
     return;
   }
-  persistDesignDraft(closing);
+  persistDraft(closing);
   const loading = fileLoads.find(job => job.file.resumeId === id);
   if(loading) cancelFileLoad(loading);
   closing.indexRebuild?.abort();
@@ -1310,6 +1322,7 @@ function renderRail(){
 
   const add = document.createElement('div');
   add.className = 'file-slot rail-add';
+  add.inert = indexPreviewActive();
   add.title = t('打开更多文件（可多选，也可把文件拖进来）');
   add.appendChild(addTab);
   list.appendChild(add);
@@ -1334,6 +1347,7 @@ function scheduleRailRefresh(){
 }
 
 function syncPendingRail(){
+  syncIndexPreview();
   const pendingOnly = !activeDoc() && (docs.length > 0 || fileLoads.length > 0);
   viewer.classList.toggle('pending-files', pendingOnly);
   if(activeDoc()) return;
@@ -1369,7 +1383,7 @@ function renderDocError(doc){
   const actions = document.createElement('div');
   actions.className = 'doc-error-actions';
   let retryButton;
-  if(missingWithoutContents(doc)){
+  if(missingWithoutContents(doc) || doc.indexLoadError){
     retryButton = document.createElement('button');
     retryButton.className = 'doc-error-primary';
     retryButton.textContent = t('重新打开');
@@ -1461,7 +1475,7 @@ function newBlankDocument(){
   const doc = buildDoc(text, name, text.length);
   Object.assign(doc, { temporary:true, dirty:true, design:true, openPaths:['$'] });
   docs.push(doc);
-  persistDesignDraft(doc);
+  persistDraft(doc);
   activateDoc(doc.id, []);
   viewport.focus({preventScroll:true});
 }
@@ -1478,7 +1492,7 @@ function openPastedText(text){
 
 // Preserve native paste in editors, search fields, dialogs and editable controls.
 document.addEventListener('paste', e => {
-  if(e.defaultPrevented || e.target?.closest?.('input,textarea,select,[contenteditable]')
+  if(indexPreviewActive() || e.defaultPrevented || e.target?.closest?.('input,textarea,select,[contenteditable]')
     || ['valueEditDialog','designTopicDialog','discardEditDialog','deleteTopicDialog','saveConflictDialog','aboutDialog','updateDialog'].some(id => document.getElementById(id).open)
     || templateEditing || ['settingsMask','modalMask'].some(id => document.getElementById(id).classList.contains('open'))) return;
   const text = e.clipboardData?.getData('text/plain');
@@ -1646,6 +1660,12 @@ async function loadFile(file, sessions, job = null){
       indexedSource = await openIndexedFile(metadata, {
         signal: controller.signal, wrap: settings.jsonlWrapArray !== false, strict: !!settings.strictJsonl,
         reuse: settings.indexRebuild === 'smart',
+        verifyFirst: !settings.previewIndexVerification,
+        verifying(){
+          lastPercent = -1;
+          loadingProgress.removeAttribute('value');
+          loadingLabel.textContent = msg`正在核验索引缓存 · ${metadata.name}`;
+        },
         progress(bytes){
           if(controller.signal.aborted || loadingStatus.hidden) return;
           const percent = Math.min(100, Math.floor(bytes / Math.max(1, metadata.size) * 100));
@@ -1699,29 +1719,33 @@ async function loadFile(file, sessions, job = null){
       delete duplicate.resumeSession;
       delete duplicate.unloaded;
       delete duplicate.missingFile;
+      delete duplicate.indexLoadError;
       attached = true;
-      if(!job || selectedLoad === job || !activeDoc()) activateDoc(duplicate.id);
       scheduleIndexVerification(duplicate);
+      if(!job || selectedLoad === job || !activeDoc()) activateDoc(duplicate.id);
     }else if(duplicate){
       if(duplicate.dirty && !await confirmDiscardEdits()) return;
       if(controller.signal.aborted) return;
       if(duplicate === activeDoc()) snapshotDoc();
       duplicate.dirty = false; duplicate.editHistory = [];
       duplicate.redoHistory = []; duplicate.ideEditGroup = null;
-      persistDesignDraft(duplicate);
+      persistDraft(duplicate);
       duplicate.ideDraft = undefined; duplicate.ideError = undefined;
       duplicate.untypedTopics = undefined;
       duplicate.ideFolds = undefined; duplicate.ideProjection = undefined;
       duplicate.savedText = undefined; duplicate.diskText = undefined;
       duplicate.indexRebuild?.abort();
+      delete duplicate.indexRebuild;
+      delete duplicate.indexRebuilding;
+      delete duplicate.indexLoadError;
       duplicate.source?.dispose();
       delete duplicate.missingFile;
       Object.assign(duplicate, { parsed: doc.parsed, records: doc.records, bad: doc.bad,
         totalLines: doc.totalLines, text: doc.text, size: doc.size, editedSize:undefined, kind: doc.kind, error: doc.error,
         rootLabel: 'root', data: undefined, source: indexedSource });
       attached = true;
-      if(!job || selectedLoad === job || activeDocId === duplicate.id) activateDoc(duplicate.id);
       scheduleIndexVerification(duplicate);
+      if(!job || selectedLoad === job || activeDocId === duplicate.id) activateDoc(duplicate.id);
     }else{
       const savedSessions = job?.sessions || sessions || nativeRestore?.sessions;
       if(savedSessions) restoreDocSession(doc, sessionFor(doc, savedSessions));
@@ -1731,8 +1755,8 @@ async function loadFile(file, sessions, job = null){
         docs.splice(later < 0 ? docs.length : later, 0, doc);
       }else docs.push(doc);
       attached = true;
-      if(!job || selectedLoad === job || (!activeDoc() && !selectedLoad)) activateDoc(doc.id);
       scheduleIndexVerification(doc);
+      if(!job || selectedLoad === job || (!activeDoc() && !selectedLoad)) activateDoc(doc.id);
     }
     if(enforceResidentLimit()) scheduleRailRefresh();
     scheduleMemoryRelease();
@@ -1778,6 +1802,8 @@ function markMissingFile(doc){
   }
   if(active) snapshotDoc();
   doc.indexRebuild?.abort();
+  delete doc.indexRebuild;
+  delete doc.indexRebuilding;
   doc.source?.dispose();
   Object.assign(doc, {source:undefined, data:undefined, text:undefined, unloaded:undefined,
     error:t('原文件已找不到。恢复到原位置后可重新打开。')});
@@ -1812,61 +1838,123 @@ if(desktop){
   setTimeout(poll, 3000);
 }
 
-// Run hashes one at a time, after the newly mounted tree gets a paint.
+function waitingToDisplayIndex(doc){
+  return !!(doc && selectedLoad?.key && selectedLoad.key === docKey(doc) &&
+    settings.indexRebuild === 'smart' && !settings.previewIndexVerification &&
+    (doc.source?.indexed || needsIndex(doc.size, settings.largeFileThresholdMiB)));
+}
+
+function indexPreviewActive(){
+  const doc = activeDoc();
+  return !!doc?.indexRebuild || waitingToDisplayIndex(doc);
+}
+
+function syncIndexPreview(){
+  const doc = activeDoc();
+  const locked = indexPreviewActive();
+  const preview = !!doc?.indexRebuild;
+  const hidden = !!doc?.indexRebuilding || waitingToDisplayIndex(doc);
+  indexPreviewStatus.hidden = !preview;
+  viewer.classList.toggle('index-content-hidden', hidden);
+  if(preview){
+    const label = doc.indexRebuilding ? msg`正在重建索引 · ${doc.name}` : msg`正在核验索引缓存 · ${doc.name}`;
+    if(indexPreviewLabel.textContent !== label) indexPreviewLabel.textContent = label;
+  }
+  if(locked === !!readerToolbar.inert) return;
+  readerToolbar.inert = locked;
+  modalCopyBtn.disabled = locked;
+  if(locked){
+    closeMoreMenu();
+    closeFindPanel(false);
+    closeMenu();
+    closeModal();
+    window.getSelection?.()?.removeAllRanges();
+  }
+  syncDocumentMenu();
+}
+
+// Serialize cache hashes. Publishing a newly built index can wait for queued reads.
 let indexVerification = Promise.resolve();
+const scheduledIndexHashes = new WeakSet();
 function scheduleIndexVerification(doc){
   const source = doc?.source;
-  if(nativeRestore || !source?.indexed) return;
-  requestAnimationFrame(() => requestAnimationFrame(() => {
+  if(!source?.indexed || scheduledIndexHashes.has(source)) return;
+  const pending = source.info.verificationPending;
+  if(nativeRestore && !pending) return;
+  scheduledIndexHashes.add(source);
+  const controller = pending ? new AbortController() : null;
+  if(controller) doc.indexRebuild = controller;
+  const current = () => docs.includes(doc) && doc.source === source && !controller?.signal.aborted;
+  requestAnimationFrame(() => requestAnimationFrame(async () => {
+    while(!pending && fileLoads.length && current()) await fileLoads.at(-1).done;
+    if(!current()) return;
     indexVerification = indexVerification.then(async () => {
-      // Hashing reads the entire source again. Wait for the file queue before
-      // starting another read, especially when indexes are being restored.
-      while(fileLoads.length && docs.includes(doc) && doc.source === source){
-        await fileLoads.at(-1).done;
+      if(!current()) return;
+      if(!pending){
+        await source.verifyIndex();
+        return;
       }
-      if(!docs.includes(doc) || doc.source !== source) return;
-      if(!await source.verifyIndex() && docs.includes(doc) && doc.source === source){
-        await rebuildChangedIndex(doc, source);
+      let valid = false;
+      try{
+        valid = await source.verifyIndex();
+      }catch(error){
+        if(current()) console.warn(t('索引缓存核验失败'), error);
+      }
+      if(!current()) return;
+      if(valid){
+        delete doc.indexRebuild;
+        if(doc === activeDoc()){
+          if(doc.searchQuery && restoringExpansion !== expansionGeneration){
+            searchInput.value = quickSearchInput.value = doc.searchQuery;
+            searchTree(doc.searchQuery);
+          }
+        }
+        enforceResidentLimit();
+        scheduleMemoryRelease();
+        renderRail();
+      }else{
+        await rebuildChangedIndex(doc, source, controller);
       }
     }).catch(error => {
-      if(docs.includes(doc) && doc.source === source) console.warn(t('未能保存大文件索引'), error);
+      if(current()) console.warn(t('未能保存大文件索引'), error);
     });
   }));
 }
 
-async function rebuildChangedIndex(doc, source){
-  const controller = new AbortController();
-  doc.indexRebuild = controller;
+async function rebuildChangedIndex(doc, source, controller){
+  doc.indexRebuilding = true;
   renderRail();
   let replacement;
-  if(doc === activeDoc()) showToast(msg`${doc.name} 已变化，正在后台重建索引`);
   try{
     const metadata = await statNativeFile(doc.path);
     replacement = await openIndexedFile(metadata, {
       signal:controller.signal, wrap:settings.jsonlWrapArray !== false,
-      strict:!!settings.strictJsonl, reuse:settings.indexRebuild === 'smart'
+      strict:!!settings.strictJsonl, reuse:settings.indexRebuild === 'smart', verifyFirst:true
     });
     if(controller.signal.aborted || doc.source !== source || !docs.includes(doc)) return;
     if(doc === activeDoc()) snapshotDoc();
     source.dispose();
-    Object.assign(doc, { source:replacement, size:metadata.size, kind:replacement.info.kind, error:null });
+    Object.assign(doc, { source:replacement, data:undefined, size:metadata.size, kind:replacement.info.kind, error:null });
     replacement = null;
-    if(doc === activeDoc()) activateDoc(doc.id);
-    else renderRail();
     scheduleIndexVerification(doc);
   }catch(error){
     if(!controller.signal.aborted && doc.source === source) {
       if(isMissingFileError(error)) markMissingFile(doc);
-      else showToast(t('重建索引失败：') + (error.message || String(error)));
+      else {
+        source.dispose();
+        Object.assign(doc, {source:undefined, data:undefined, indexLoadError:t('重建索引失败：') + (error.message || String(error))});
+      }
     }
   }finally{
     replacement?.dispose();
     if(doc.indexRebuild === controller){
-      doc.indexRebuild = null;
+      delete doc.indexRebuild;
+      delete doc.indexRebuilding;
       if(docs.includes(doc)){
+        if(doc === activeDoc()) activateDoc(doc.id);
+        else renderRail();
         enforceResidentLimit();
         scheduleMemoryRelease();
-        renderRail();
       }
     }
   }
@@ -2700,6 +2788,7 @@ ctxHideNode.addEventListener('click', event => {
 });
 
 tree.addEventListener('contextmenu', e => {
+  if(indexPreviewActive()) return;
   const card = e.target.closest('.node-card');
   if(!card) return;
   e.preventDefault();
@@ -2715,7 +2804,7 @@ tree.addEventListener('contextmenu', e => {
 
 viewport.addEventListener('contextmenu', e => {
   const doc = activeDoc();
-  if(!doc || doc.error || ideActive || templateEditing ||
+  if(!doc || doc.error || indexPreviewActive() || ideActive || templateEditing ||
     e.target.closest('.node-card,button,input,textarea,select,a,[contenteditable]')) return;
   e.preventDefault();
   e.stopPropagation();
@@ -2840,6 +2929,7 @@ modalMask.addEventListener('click', e => {
   if(e.target === modalMask) closeModal();
 });
 modalCopyBtn.addEventListener('click', async () => {
+  if(indexPreviewActive()) return;
   const ok = await copyText(modalBody._full ?? modalBody.textContent);
   showToast(ok ? t('已复制到剪贴板') : t('复制失败，请手动选择文本复制'));
 });
@@ -2872,31 +2962,38 @@ const TEMPLATE_KEY = 'json-atlas_template_v1';
 const LASTFILE_KEY = 'json-atlas_lastfile_v1';
 const DESIGN_DRAFT_PREFIX = 'json-atlas_design-draft_v1:';
 
-function persistDesignDraft(doc, discard = false, notify = showToast){
-  if(!doc.design && !doc.draftKey) return;
+function persistDraft(doc, discard = false, notify = showToast, cacheOtherEdits = false){
+  if(!doc.design && !doc.draftKey && !cacheOtherEdits) return true;
   const keep = doc.dirty && !discard;
-  if(!keep && !doc.draftKey) return;
+  if(!keep && !doc.draftKey) return true;
   try{
     if(keep){
-      doc.draftKey ??= DESIGN_DRAFT_PREFIX + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
-      localStorage.setItem(doc.draftKey, JSON.stringify({
-        name:doc.name, text:doc.text, openPaths:doc.openPaths,
+      const key = doc.draftKey ?? DESIGN_DRAFT_PREFIX + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+      localStorage.setItem(key, JSON.stringify({
+        name:doc.name, path:doc.path, size:doc.size, kind:doc.kind,
+        design:!!doc.design, designPreviousView:doc.designPreviousView, temporary:!!doc.temporary,
+        missingFile:!!doc.missingFile, diskText:doc.diskText,
+        savedText:doc.savedText === doc.diskText ? undefined : doc.savedText,
+        text:doc.text, openPaths:doc.openPaths, pageOffsets:doc.pageOffsets, view:doc.view, viewMode:doc.viewOverride,
         untypedTopics:doc.untypedTopics && [...doc.untypedTopics],
         ideError:doc.ideError || undefined,
-        validText:doc.ideError ? JSON.stringify(doc.parsed) : undefined
+        validText:doc.ideError ? serializeDocument(doc) : undefined
       }));
+      doc.draftKey = key;
     }else{
       localStorage.removeItem(doc.draftKey);
       delete doc.draftKey;
     }
     doc.draftWriteFailed = false;
+    return true;
   }catch(_){
-    if(!doc.draftWriteFailed) notify(keep ? t('暂存设计失败，请手动保存') : t('未能清理设计草稿'));
+    if(!doc.draftWriteFailed) notify(keep ? t('暂存未保存的修改失败，请手动保存') : t('未能清理草稿'));
     doc.draftWriteFailed = true;
+    return false;
   }
 }
 
-function restoreDesignDrafts(focusDraft = true){
+function restoreDrafts(focusDraft = true){
   let restored = 0, latest = null;
   try{
     for(let i = 0; i < localStorage.length; i++){
@@ -2905,33 +3002,40 @@ function restoreDesignDrafts(focusDraft = true){
       let draft;
       try{ draft = JSON.parse(localStorage.getItem(key)); }catch(_){ continue; }
       if(typeof draft?.name !== 'string' || typeof draft.text !== 'string') continue;
-      let doc = docs.find(item => item.design && item.dirty && !item.draftKey && item.name === draft.name && item.text === draft.text);
+      const path = desktop && typeof draft.path === 'string' ? draft.path : null;
+      const design = draft.design !== false;
+      let doc = docs.find(item => !item.draftKey && (path ? docKey(item) === filePathKey(path)
+        : item.dirty && item.name === draft.name && item.text === draft.text));
       if(!doc){
-        const size = new Blob([draft.text]).size;
-        if(needsIndex(size, settings.largeFileThresholdMiB)) continue;
+        const size = Number.isSafeInteger(draft.size) ? draft.size : new Blob([draft.text]).size;
         const validText = typeof draft.ideError === 'string' ? draft.validText : draft.text;
         if(typeof validText !== 'string') continue;
-        doc = buildDoc(validText, draft.name, size);
-        if(doc.error || doc.kind !== 'json') continue;
-        if(draft.ideError){
-          doc.text = doc.ideDraft = draft.text;
-          doc.ideError = draft.ideError;
-          doc.viewOverride = 'ide';
-        }
+        doc = buildDoc(validText, draft.kind === 'jsonl' ? draft.name + '.jsonl' : draft.name, size);
+        doc.name = draft.name;
+        if(doc.error || (design && doc.kind !== 'json')) continue;
         docs.push(doc);
       }
-      Object.assign(doc, { design:true, temporary:true, dirty:true, draftKey:key,
+      Object.assign(doc, { path, identity:path && filePathKey(path), design, designPreviousView:draft.designPreviousView,
+        temporary:draft.temporary ?? !path, missingFile:draft.missingFile === true, dirty:true, draftKey:key,
+        diskText:typeof draft.diskText === 'string' ? draft.diskText : undefined,
+        savedText:typeof draft.savedText === 'string' ? draft.savedText : draft.diskText,
         untypedTopics:Array.isArray(draft.untypedTopics)
-          ? new Set(draft.untypedTopics.filter(path => typeof path === 'string' && path !== '$')) : undefined,
-        openPaths:Array.isArray(draft.openPaths) ? draft.openPaths.filter(path => typeof path === 'string') : ['$'] });
+          ? new Set(draft.untypedTopics.filter(path => typeof path === 'string' && path !== '$')) : undefined });
+      setEditedText(doc, draft.text);
+      if(typeof draft.ideError === 'string'){
+        doc.ideDraft = draft.text;
+        doc.ideError = draft.ideError;
+      }
+      restoreDocSession(doc, { paths:draft.openPaths ?? ['$'], pageOffsets:draft.pageOffsets, view:draft.view,
+        viewMode:draft.ideError ? 'ide' : draft.viewMode });
       latest = doc;
       restored++;
     }
   }catch(_){ /* Local storage is unavailable. */ }
   if(latest){
-    if(focusDraft || (!activeDoc() && !selectedLoad)) activateDoc(latest.id);
+    if(focusDraft) activateDoc(latest.id);
     else renderRail();
-    showToast(msg`已恢复 ${restored} 份未保存的设计`);
+    showToast(msg`已恢复 ${restored} 份未保存的草稿`);
   }
 }
 /* 阅读会话（展开状态 + 视图位置）单独存一个键：
@@ -2969,6 +3073,7 @@ let settings = {
   designLimitMiB: 8,
   largeFileThresholdMiB: 64,
   indexRebuild: 'smart',
+  previewIndexVerification: true,
   legacyTreeLayout: false,
   branchLineAction: 'jump',
   autoTemplate: true,
@@ -2977,6 +3082,7 @@ let settings = {
   underlineArrayIndexes: false,
   ignoreArrayIndexesOnHide: false,
   reopenLast: false,
+  askSaveOnClose: false,
   lowMemoryMode: false,
   idleReleaseMinutes: 0,
   residentFileLimit: 0,
@@ -3046,7 +3152,7 @@ languageRestartNow.addEventListener('click', async () => {
     return;
   }
   languageRestartDialog.close();
-  if(desktop && docs.some(doc => doc.dirty) && !await confirmDiscardOnExit()) return;
+  if(desktop && !await prepareDesktopExit()) return;
   saveSession();
   if(!desktop){ window.location.reload(); return; }
   try{ await restartApplication(); }
@@ -3260,10 +3366,13 @@ const optLegacyTreeLayout = document.getElementById('optLegacyTreeLayout');
 const optLargeFileThreshold = document.getElementById('optLargeFileThreshold');
 const optDesignLimit = document.getElementById('optDesignLimit');
 const optIndexRebuild = document.getElementById('optIndexRebuild');
+const optPreviewIndexVerification = document.getElementById('optPreviewIndexVerification');
 function syncThresholdControl(){
   optLargeFileThreshold.value = String(settings.largeFileThresholdMiB);
   optDesignLimit.value = String(settings.designLimitMiB);
   optIndexRebuild.value = settings.indexRebuild;
+  optPreviewIndexVerification.checked = settings.previewIndexVerification;
+  optPreviewIndexVerification.disabled = !desktop || settings.indexRebuild !== 'smart';
   document.getElementById('optViewMode').value = settings.viewMode;
   document.getElementById('optIdeFoldAlwaysVisible').checked = settings.ideFoldAlwaysVisible;
   document.getElementById('optNodeSelectionStyle').checked = settings.nodeSelectionStyle;
@@ -3284,8 +3393,17 @@ optDesignLimit.addEventListener('change', () => {
 });
 optIndexRebuild.addEventListener('change', () => {
   changeReadingSetting('indexRebuild', optIndexRebuild.value === 'always' ? 'always' : 'smart');
+  syncThresholdControl();
+});
+optPreviewIndexVerification.addEventListener('change', () => {
+  changeReadingSetting('previewIndexVerification', optPreviewIndexVerification.checked);
 });
 const optReopenLast = document.getElementById('optReopenLast');
+const optAskSaveOnClose = document.getElementById('optAskSaveOnClose');
+document.getElementById('closeBehaviorRow').hidden = !desktop;
+optAskSaveOnClose.addEventListener('change', () => {
+  changeReadingSetting('askSaveOnClose', optAskSaveOnClose.checked);
+});
 const optLowMemoryMode = document.getElementById('optLowMemoryMode');
 const optIdleRelease = document.getElementById('optIdleRelease');
 const optResidentFileLimit = document.getElementById('optResidentFileLimit');
@@ -3720,6 +3838,7 @@ function openSettings(){
   optTemporaryHideMode.value = settings.ignoreArrayIndexesOnHide ? 'ignore' : 'exact';
   optRailStyle.value = settings.railStyle === 'dial' ? 'dial' : 'default';
   optReopenLast.checked = settings.reopenLast;
+  optAskSaveOnClose.checked = settings.askSaveOnClose;
   optLowMemoryMode.checked = settings.lowMemoryMode;
   optIdleRelease.value = String(settings.idleReleaseMinutes);
   optResidentFileLimit.value = String(settings.residentFileLimit);
@@ -4084,6 +4203,7 @@ settingsImportInput.addEventListener('change', () => {
         designLimitMiB: normalizeDesignLimit(s.designLimitMiB),
         largeFileThresholdMiB: normalizeThreshold(s.largeFileThresholdMiB),
         indexRebuild: s.indexRebuild === 'always' ? 'always' : 'smart',
+        previewIndexVerification: s.previewIndexVerification !== false,
         legacyTreeLayout: s.legacyTreeLayout === true,
         branchLineAction: normalizeBranchLineAction(s.branchLineAction),
         autoTemplate: !!s.autoTemplate,
@@ -4092,6 +4212,7 @@ settingsImportInput.addEventListener('change', () => {
         underlineArrayIndexes: s.underlineArrayIndexes === true,
         ignoreArrayIndexesOnHide: s.ignoreArrayIndexesOnHide === true,
         reopenLast: !!s.reopenLast,
+        askSaveOnClose: s.askSaveOnClose === true,
         lowMemoryMode: s.lowMemoryMode === true,
         idleReleaseMinutes: normalizeIdleRelease(s.idleReleaseMinutes),
         residentFileLimit: normalizeResidentLimit(s.residentFileLimit),
@@ -4830,6 +4951,7 @@ document.getElementById('valueEditForm').addEventListener('submit', e => {
 });
 document.getElementById('discardEditCancel').addEventListener('click', () => finishDiscardEdits(false));
 document.getElementById('discardEditConfirm').addEventListener('click', () => finishDiscardEdits(true));
+document.getElementById('saveEditsOnClose').addEventListener('click', () => finishDiscardEdits('save'));
 document.getElementById('discardEditDialog').addEventListener('cancel', e => { e.preventDefault(); finishDiscardEdits(false); });
 function stepEditHistory(redo = false){
   const doc = activeDoc(), previous = (redo ? doc?.redoHistory : doc?.editHistory)?.pop();
@@ -4844,7 +4966,7 @@ function stepEditHistory(redo = false){
   doc.ideFolds?.clear(); Object.assign(doc, revision);
   if(doc.savedText !== undefined) doc.dirty = doc.temporary || doc.missingFile === true || doc.text !== doc.savedText;
   doc.searchQuery = '';
-  persistDesignDraft(doc);
+  persistDraft(doc);
   activateDoc(doc.id, topicSelection);
 }
 document.getElementById('deleteTopicDialog').addEventListener('close', () => {
@@ -4893,7 +5015,7 @@ async function saveCurrentDocument(copy = false){
     doc.savedText = revision; doc.dirty = doc.text !== revision;
     const messages = [savesOriginal ? t('已保存到原文件') : desktop ? t('已另存为文件') : t('已开始下载')];
     const notify = message => messages.push(message);
-    persistDesignDraft(doc, false, notify);
+    persistDraft(doc, false, notify);
     renderRail(); saveReopenCopy(notify); saveSession(notify);
     if(doc === activeDoc()){ updateDocHeader(doc); syncEditing(); updateWindowTitle(doc.name); }
     showToast(messages.join('。'));
@@ -4919,13 +5041,45 @@ document.getElementById('saveConflictCopy').addEventListener('click', () => {
 });
 document.getElementById('saveBtn').addEventListener('click', () => saveCurrentDocument());
 document.getElementById('saveCopyBtn').addEventListener('click', () => saveCurrentDocument(true));
-window.addEventListener('beforeunload', e => { if(docs.some(d => d.dirty)){ e.preventDefault(); e.returnValue = ''; } });
-async function confirmDiscardOnExit(){
-  if(!await confirmDiscardEdits()) return false;
-  for(const doc of docs) persistDesignDraft(doc, true);
-  return true;
+if(!desktop) window.addEventListener('beforeunload', e => {
+  if(docs.some(d => d.dirty)){ e.preventDefault(); e.returnValue = ''; }
+});
+let preparingExit = false;
+async function prepareDesktopExit(){
+  if(preparingExit) return false;
+  if(docs.some(doc => doc.saving)){
+    showToast(t('文件正在保存，请保存完成后再关闭。'));
+    return false;
+  }
+  const dirty = docs.filter(doc => doc.dirty);
+  if(!dirty.length) return true;
+  preparingExit = true;
+  try{
+    const action = settings.askSaveOnClose ? await confirmDiscardEdits(true) : 'cache';
+    if(!action) return false;
+    if(action === 'save'){
+      for(const doc of dirty){
+        if(!docs.includes(doc) || !doc.dirty) continue;
+        if(doc !== activeDoc()) activateDoc(doc.id);
+        await saveCurrentDocument();
+        if(doc.dirty) return false;
+      }
+      return !docs.some(doc => doc.dirty || doc.saving);
+    }
+    snapshotDoc();
+    let complete = true;
+    for(const doc of dirty){
+      if(!persistDraft(doc, action === true, () => {}, action === 'cache')) complete = false;
+    }
+    if(!complete) showToast(action === 'cache'
+      ? t('无法缓存所有未保存的修改，请手动保存后关闭。')
+      : t('未能清理草稿'));
+    return complete;
+  }finally{
+    preparingExit = false;
+  }
 }
-if(desktop) guardEditedClose(() => docs.some(d => d.dirty), confirmDiscardOnExit, saveSession).catch(console.error);
+if(desktop) guardEditedClose(() => docs.some(d => d.dirty || d.saving), prepareDesktopExit, saveSession).catch(console.error);
 
 /* ---------- 「更多」菜单 ---------- */
 const moreBtn = document.getElementById('moreBtn');
@@ -5228,6 +5382,9 @@ window.addEventListener('contextmenu', e => {
   e.preventDefault();
   closeMenu();
 });
+document.addEventListener('copy', e => {
+  if(indexPreviewActive()) e.preventDefault();
+});
 
 function canvasParent(node){
   const parent = node.parentElement?.parentElement;
@@ -5357,6 +5514,10 @@ document.addEventListener('keydown', e => {
   const typing = inIde || !!e.target?.closest?.('input,textarea,select,[contenteditable]');
   const action = shortcutAction(e, macPlatform);
   const consume = callback => { e.preventDefault(); callback(); };
+  if(indexPreviewActive() && !overlayOpen && !['close','nextFile','previousFile'].includes(action)){
+    if(action) e.preventDefault();
+    return;
+  }
   if(!overlayOpen && handleVimTreeKey(e)){ e.preventDefault(); return; }
   if(e.target === viewport && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.repeat){
     if(e.key === 'Escape' && findPanel.hidden && designTarget()){
@@ -6081,6 +6242,7 @@ function initializeWebMenu(){
 if(!desktop) initializeWebMenu();
 
 function runMenuAction(action){
+  if(indexPreviewActive() && action !== 'close') return;
   if(['valueEditDialog','designTopicDialog','discardEditDialog','deleteTopicDialog','saveConflictDialog'].some(id => document.getElementById(id).open)) return;
   if(['aboutDialog','updateDialog'].some(id => document.getElementById(id).open)
     || ['settingsMask','modalMask'].some(id => document.getElementById(id).classList.contains('open'))) return;
@@ -6112,8 +6274,17 @@ function runMenuAction(action){
 }
 
 (async () => {
-  if(!nativeRestore) restoreDesignDrafts();
-  await connectDesktop(openPaths, error => showToast(t('桌面文件入口失败：') + error), runMenuAction);
+  restoreDrafts(!nativeRestore);
+  // During startup, preserve the working copy when the shell opens its original file.
+  const restoredPaths = new Set(docs.filter(doc => doc.path && doc.draftKey).map(docKey));
+  let connecting = true;
+  await connectDesktop(paths => {
+    if(!connecting) return openPaths(paths);
+    const draft = docs.find(doc => doc.draftKey && doc.path && paths.some(path => filePathKey(path) === docKey(doc)));
+    if(draft && draft !== activeDoc()) activateDoc(draft.id);
+    return openPaths(paths.filter(path => !restoredPaths.has(filePathKey(path))));
+  }, error => showToast(t('桌面文件入口失败：') + error), runMenuAction);
+  connecting = false;
   if(nativeRestore){
     if(settings.lowMemoryMode){
       const keys = new Set(docs.filter(doc => doc.path).map(docKey));
@@ -6133,12 +6304,16 @@ function runMenuAction(action){
         await activateDoc(active.id);
       }
     }else{
-      await queueFiles(nativeRestore.files, nativeRestore.sessions, nativeRestore.activeKey);
+      await queueFiles(nativeRestore.files.filter(file => !restoredPaths.has(filePathKey(file.path))),
+        nativeRestore.sessions, nativeRestore.activeKey);
+    }
+    if(!activeDoc() && !selectedLoad && docs.length){
+      const active = docs.find(doc => docKey(doc) === nativeRestore.activeKey) || docs.at(-1);
+      await activateDoc(active.id);
     }
     nativeRestore = null;
     const current = activeDoc();
     scheduleIndexVerification(current);
     for(const doc of docs) if(doc !== current) scheduleIndexVerification(doc);
-    restoreDesignDrafts(false);
   }
 })().catch(error => showToast(t('启动失败：') + error));

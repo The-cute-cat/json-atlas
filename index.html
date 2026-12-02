@@ -42,7 +42,7 @@
 </section>
 
 <section id="viewer">
-  <header class="toolbar">
+  <header id="readerToolbar" class="toolbar">
     
     <div class="file-meta">
       <div id="fileName" class="file-name">-</div>
@@ -173,7 +173,7 @@
   <p id="valueEditError" role="alert"></p><p class="s-hint" id="valueEditHint">修改保留在工作副本中，另存为后导出。</p>
   <div class="edit-actions"><button id="valueEditCancel" type="button">取消</button><button type="submit">应用修改</button></div></form>
 </dialog>
-<dialog id="discardEditDialog" class="value-edit-dialog"><h2>有尚未保存的修改</h2><p>关闭后会丢弃工作副本中的修改。可先取消并保存或另存为。</p><div class="edit-actions"><button id="discardEditCancel">取消</button><button id="discardEditConfirm">丢弃修改并关闭</button></div></dialog>
+<dialog id="discardEditDialog" class="value-edit-dialog"><h2>有尚未保存的修改</h2><p id="discardEditMessage">关闭后会丢弃工作副本中的修改。可先取消并保存或另存为。</p><div class="edit-actions"><button id="discardEditCancel" autofocus>取消</button><button id="discardEditConfirm">丢弃修改并关闭</button><button id="saveEditsOnClose" hidden>保存并关闭</button></div></dialog>
 <dialog id="languageRestartDialog" class="value-edit-dialog" aria-labelledby="languageRestartTitle">
   <h2 id="languageRestartTitle">应用语言更改</h2>
   <p id="languageRestartMessage"></p>
@@ -493,6 +493,13 @@
           </section>
           <section class="settings-group">
             <h3 class="settings-group-title">启动与会话</h3>
+            <div class="settings-row" id="closeBehaviorRow">
+              <div>
+                <label class="s-label" for="optAskSaveOnClose">关闭应用时询问保存</label>
+                <div class="s-hint" id="askSaveOnCloseHint">默认关闭。退出应用时自动缓存未保存的修改，下次启动时恢复。开启后，退出前可选择保存、丢弃或取消。</div>
+              </div>
+              <label class="switch"><input type="checkbox" id="optAskSaveOnClose" aria-describedby="askSaveOnCloseHint" /><span class="slider"></span></label>
+            </div>
             <div class="settings-row">
               <div>
                 <label class="s-label" for="optReopenLast">重启时重新打开文件</label>
@@ -592,12 +599,19 @@
             <div class="settings-row">
               <div>
                 <label class="s-label" for="optIndexRebuild">大文件索引重建</label>
-                <div class="s-hint" id="indexRebuildHint">桌面版。智能重建可复用已保存的索引，并在显示内容后校验哈希。文件大小变更或缺少已保存的哈希时会重建。</div>
+                <div class="s-hint" id="indexRebuildHint">桌面版。智能重建会校验哈希以复用已保存的索引。文件大小变更、哈希不匹配或缺少已保存的哈希时会重建。</div>
               </div>
               <select id="optIndexRebuild" aria-describedby="indexRebuildHint">
                 <option value="smart" selected>智能重建</option>
                 <option value="always">始终重建</option>
               </select>
+            </div>
+            <div class="settings-row">
+              <div>
+                <label class="s-label" for="optPreviewIndexVerification">核验缓存时预览内容</label>
+                <div class="s-hint" id="previewIndexVerificationHint">智能重建时，允许在哈希核验期间浏览内容。搜索、复制等功能在加载完成后恢复。关闭后，等待核验或重建完成再显示内容。</div>
+              </div>
+              <label class="switch"><input type="checkbox" id="optPreviewIndexVerification" aria-describedby="previewIndexVerificationHint" checked /><span class="slider"></span></label>
             </div>
           </section>
         </div>
@@ -736,6 +750,10 @@
     <progress id="loadingProgress" max="100" aria-label="文件处理进度"></progress>
   </div>
   <button id="cancelLoadBtn">取消</button>
+</div>
+<div id="indexPreviewStatus" class="loading-status" role="status" hidden>
+  <span class="loading-spinner" aria-hidden="true"></span>
+  <span id="indexPreviewLabel"></span>
 </div>
 </div>
 
