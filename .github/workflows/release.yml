@@ -3,7 +3,7 @@ name: Release
 # 打 tag 即出包，例如：
 #   git tag v0.5.0-beta.1
 #   git push origin v0.5.0-beta.1
-# 产物会作为草稿 release 挂到仓库上，人工确认后再发布。
+# 安装包和 IDE 插件会挂到同一个草稿 Release，人工确认后再发布。
 on:
   push:
     tags:
@@ -16,16 +16,90 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
+  plugins:
+    name: 打包 ${{ matrix.name }} 插件
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: VS Code
+            component: vscode
+            manifest: extensions/vscode/package.json
+            artifact: dist/json-atlas-*.vsix
+          - name: IntelliJ Platform
+            component: intellij
+            manifest: extensions/intellij/build.gradle
+            artifact: extensions/intellij/build/distributions/json-atlas-intellij-*.zip
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+
+      # 手动重跑尚未包含插件的历史标签时，仍可只构建该标签的桌面产物。
+      - name: 检查标签是否包含插件源码
+        id: source
+        env:
+          AVAILABLE: ${{ hashFiles(matrix.manifest) != '' }}
+        run: echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        if: steps.source.outputs.available == 'true'
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: 安装前端依赖
+        if: steps.source.outputs.available == 'true'
+        run: npm ci
+
+      - name: 生成 VSIX
+        if: steps.source.outputs.available == 'true' && matrix.component == 'vscode'
+        run: |
+          npm run build:vscode
+          cd dist/vscode
+          npm exec --yes --package=@vscode/vsce@4.1.1 -- vsce package --no-dependencies --out ..
+
+      - uses: actions/setup-java@v4
+        if: steps.source.outputs.available == 'true' && matrix.component == 'intellij'
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@v6
+        if: steps.source.outputs.available == 'true' && matrix.component == 'intellij'
+        with:
+          gradle-version: '9.9.1'
+          cache-provider: basic
+
+      - name: 生成并校验 IntelliJ 插件 ZIP
+        if: steps.source.outputs.available == 'true' && matrix.component == 'intellij'
+        run: |
+          npm run build:intellij-preview
+          gradle -p extensions/intellij --no-daemon buildPlugin verifyPluginStructure
+
+      - uses: actions/upload-artifact@v4
+        if: steps.source.outputs.available == 'true'
+        with:
+          name: release-plugin-${{ matrix.component }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+
   build:
     name: 构建 Windows 安装包
+    needs: plugins
     runs-on: windows-latest
+    permissions:
+      contents: write
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
@@ -41,6 +115,18 @@ jobs:
       - name: 校验发布版本
         id: version
         run: node scripts/check-release.js
+
+      - uses: actions/download-artifact@v4
+        if: hashFiles('extensions/vscode/package.json') != ''
+        with:
+          name: release-plugin-vscode
+          path: release-plugins
+
+      - uses: actions/download-artifact@v4
+        if: hashFiles('extensions/intellij/build.gradle') != ''
+        with:
+          name: release-plugin-intellij
+          path: release-plugins
 
       - name: 安装依赖
         run: npm ci
@@ -84,6 +170,9 @@ jobs:
 
             Windows 10/11 需要 WebView2 Runtime（通常已随系统预装）。
 
+            ${{ hashFiles('extensions/vscode/package.json') != '' && 'VS Code 扩展：在「扩展 → … → 从 VSIX 安装」中选择 `json-atlas-*.vsix`。' || '' }}
+            ${{ hashFiles('extensions/intellij/build.gradle') != '' && 'IntelliJ Platform 插件：在「Settings → Plugins → ⚙ → Install Plugin from Disk」中选择 `json-atlas-intellij-*.zip`。' || '' }}
+
             版本变化与使用限制：[更新记录](https://github.com/${{ github.repository }}/blob/${{ env.RELEASE_TAG }}/CHANGELOG.md)。
           releaseDraft: true
           prerelease: ${{ steps.version.outputs.prerelease == 'true' }}
@@ -117,3 +206,13 @@ jobs:
           foreach ($package in $packages) {
             ./scripts/check-msi.ps1 -Path $package.FullName
           }
+
+      - name: 上传两个 IDE 插件到 Release
+        if: hashFiles('extensions/vscode/package.json', 'extensions/intellij/build.gradle') != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $packages = @(Get-ChildItem -LiteralPath release-plugins -File | ForEach-Object FullName)
+          if ($packages.Count -eq 0) { throw '没有可上传的 IDE 插件安装包' }
+          gh release upload $env:RELEASE_TAG @packages --clobber

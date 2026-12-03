@@ -1,0 +1,44 @@
+<idea-plugin>
+    <id>io.github.thecutecat.json-atlas</id>
+    <name>JSON Atlas</name>
+    <vendor url="https://github.com/The-cute-cat/json-atlas">The-cute-cat</vendor>
+    <idea-version since-build="262" until-build="262.*"/>
+    <description><![CDATA[
+        <p><b>JSON Atlas</b> opens local JSON and JSON Lines as an interactive tree in the IDE's main editor area.</p>
+        <h3>Getting started</h3>
+        <p>In the Project tool window, right-click a supported file and choose <b>Open in JSON Atlas</b>.
+        The preview opens in a separate <b>[JSON Atlas]</b> tab alongside the regular source editor.</p>
+        <h3>Explore the tree</h3>
+        <ul>
+            <li>Expand objects and arrays one branch at a time. Drag the canvas to pan, or use the controls to zoom.</li>
+            <li>Press <b>Ctrl+F</b> (<b>Cmd+F</b> on macOS) in the preview to search keys or values.
+            Advanced search supports case sensitivity, whole words, regular expressions, and searching within the selected branch.</li>
+            <li>Use the node's right-click menu to copy its JSON path or temporarily hide the node.
+            You can also enable menu items for viewing and copying full values.</li>
+            <li>Right-click empty canvas space to expand all, collapse all, or reset the view.</li>
+        </ul>
+        <h3>Settings and supported files</h3>
+        <p>Go to <b>Settings → Tools → JSON Atlas</b> to configure the theme, tree layout, default expansion depth,
+        array labels, JSON Lines handling, Vim-style shortcuts, and node menu items.</p>
+        <p>Supports <code>.json</code>, <code>.jsonl</code>, <code>.ndjson</code>, and <code>.jsonlines</code> files
+        up to <b>32 MiB</b>. The preview reads the saved file locally in read-only mode. To pick up saved changes,
+        close and reopen the preview. Requires a 2026.2 IntelliJ Platform IDE with JCEF available.</p>
+        <p><b>简体中文</b>：在项目树中右键文件，选择 <b>Open in JSON Atlas</b>，即可在主编辑区查看只读树形预览。
+        聚焦预览后按 <b>Ctrl+F</b>（macOS 为 <b>⌘F</b>）查找键名和值，可在 <b>设置 → 工具 → JSON Atlas</b> 调整预览偏好。</p>
+        <p><a href="https://github.com/The-cute-cat/json-atlas">Project and documentation</a> ·
+        <a href="https://github.com/The-cute-cat/json-atlas/issues">Report an issue</a></p>
+    ]]></description>
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.jcef</depends>
+    <extensions defaultExtensionNs="com.intellij">
+        <fileEditorProvider implementation="io.github.thecutecat.jsonatlas.AtlasEditorProvider"/>
+        <applicationConfigurable id="json.atlas.settings" displayName="JSON Atlas" parentId="tools"
+                                 instance="io.github.thecutecat.jsonatlas.AtlasSettings"/>
+    </extensions>
+    <actions>
+        <action id="JsonAtlas.OpenPreview" class="io.github.thecutecat.jsonatlas.OpenPreviewAction"
+                text="Open in JSON Atlas" description="Open a JSON tree preview">
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </action>
+    </actions>
+</idea-plugin>

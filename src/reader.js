@@ -82,6 +82,10 @@ function updateIdeScope(){
   }
 }
 const macPlatform = isMacPlatform(navigator);
+const embeddedPreview = window.jsonAtlasPreviewHost;
+const previewHost = embeddedPreview ?? window.acquireVsCodeApi?.();
+const clipboardReplies = new Map();
+let clipboardRequest = 0;
 const primaryModifier = macPlatform ? '⌘' : 'Ctrl';
 const shortcutText = action => shortcutLabel(action, macPlatform);
 const MAX_EDIT_HISTORY = 50;
@@ -278,6 +282,7 @@ function resizeNodeEditor(){
 }
 
 function documentViewState(doc, keepDraft = true){
+  if(previewHost) return {active:false, canUseIde:false, large:false};
   const large = doc.source?.indexed || needsIndex(doc.size, settings.largeFileThresholdMiB);
   const mode = doc.viewOverride || (doc.design ? 'tree' : settings.viewMode);
   const available = !doc.error && !large;
@@ -333,7 +338,7 @@ function finishDiscardEdits(ok){
 }
 function syncEditing(){
   const doc = activeDoc();
-  if(!doc || doc.error || doc.source?.indexed || doc.design) editMode = false;
+  if(previewHost || !doc || doc.error || doc.source?.indexed || doc.design) editMode = false;
   viewer.classList.toggle('editing', editMode);
   document.getElementById('editModeBtn').setAttribute('aria-pressed', String(editMode));
   document.getElementById('editModeBtn').textContent = editMode ? t('退出编辑') : t('编辑模式');
@@ -370,7 +375,7 @@ function designLimitMessage(){
 }
 
 function canDesign(doc){
-  return !!doc && doc.kind === 'json' && !doc.error && !doc.source?.indexed &&
+  return !previewHost && !!doc && doc.kind === 'json' && !doc.error && !doc.source?.indexed &&
     (doc.editedSize ?? doc.size) < designLimitBytes();
 }
 
@@ -570,7 +575,7 @@ function revealCanvasNode(node){
 
 function canEditNode(node){
   const doc = activeDoc();
-  return !!doc && !doc.error && !doc.source?.indexed && !!node && node.isConnected !== false && node._source === doc.source;
+  return !previewHost && !!doc && !doc.error && !doc.source?.indexed && !!node && node.isConnected !== false && node._source === doc.source;
 }
 function beginNodeEdit(node){
   if(!canEditNode(node)) return;
@@ -1393,7 +1398,7 @@ function renderDocError(doc){
   /* 严格模式是唯一能让「被拒绝」的 JSONL 重新可读的设置，给一个就地开关 */
   const indexedInfo = doc.source?.info;
   const invalidLines = indexedInfo ? indexedInfo.badCount + indexedInfo.commentCount : (doc.bad?.length ?? 0);
-  if(doc.kind === 'jsonl' && settings.strictJsonl && invalidLines > 0 && (indexedInfo?.records || doc.records?.length || 0) > 0){
+  if(!previewHost && doc.kind === 'jsonl' && settings.strictJsonl && invalidLines > 0 && (indexedInfo?.records || doc.records?.length || 0) > 0){
     const retry = document.createElement('button');
     retry.className = 'doc-error-primary';
     retry.textContent = t('关闭严格模式并重试');
@@ -1407,8 +1412,8 @@ function renderDocError(doc){
   }
 
   const close = document.createElement('button');
-  close.textContent = t('关闭这份文件');
-  close.addEventListener('click', () => closeDoc(doc.id));
+  close.textContent = previewHost ? t('设置…') : t('关闭这份文件');
+  close.addEventListener('click', () => previewHost ? openSettings() : closeDoc(doc.id));
   actions.appendChild(close);
   if(retryButton) actions.appendChild(retryButton);
 
@@ -1457,7 +1462,7 @@ dropZone.addEventListener('drop', e => {
 viewer.addEventListener('dragover', e => e.preventDefault());
 viewer.addEventListener('drop', e => {
   e.preventDefault();
-  if(!desktop && e.dataTransfer.files.length) openFiles(e.dataTransfer.files);
+  if(!previewHost && !desktop && e.dataTransfer.files.length) openFiles(e.dataTransfer.files);
 });
 
 /* 一次打开多个文件（多选 / 拖入多个） */
@@ -1492,7 +1497,7 @@ function openPastedText(text){
 
 // Preserve native paste in editors, search fields, dialogs and editable controls.
 document.addEventListener('paste', e => {
-  if(indexPreviewActive() || e.defaultPrevented || e.target?.closest?.('input,textarea,select,[contenteditable]')
+  if(previewHost || indexPreviewActive() || e.defaultPrevented || e.target?.closest?.('input,textarea,select,[contenteditable]')
     || ['valueEditDialog','designTopicDialog','discardEditDialog','deleteTopicDialog','saveConflictDialog','aboutDialog','updateDialog'].some(id => document.getElementById(id).open)
     || templateEditing || ['settingsMask','modalMask'].some(id => document.getElementById(id).classList.contains('open'))) return;
   const text = e.clipboardData?.getData('text/plain');
@@ -2677,6 +2682,7 @@ const contextMenuHiddenByDefault = new Set(['ctxViewFull', 'ctxCopy']);
 
 function normalizeContextMenu(value){
   const remaining = new Set(contextMenuItems.map(item => item.id));
+  if(previewHost) remaining.delete('ctxEditNode');
   const items = [];
   if(Array.isArray(value)){
     for(const item of value){
@@ -2880,6 +2886,20 @@ function nodeContentText(node){
 
 /* 写剪贴板：优先 Clipboard API，file:// 等场景回退 execCommand */
 async function copyText(text){
+  if(previewHost){
+    return new Promise(resolve => {
+      const id = ++clipboardRequest;
+      const timer = setTimeout(() => {
+        clipboardReplies.delete(id);
+        resolve(false);
+      }, 3000);
+      clipboardReplies.set(id, ok => {
+        clearTimeout(timer);
+        resolve(ok);
+      });
+      previewHost.postMessage({type:'copy', id, text});
+    });
+  }
   try{
     await navigator.clipboard.writeText(text);
     return true;
@@ -3116,8 +3136,13 @@ settings.contextMenu = normalizeContextMenu(settings.contextMenu);
 settings.branchLineAction = normalizeBranchLineAction(settings.branchLineAction);
 const applyTheme = watchTheme(document.documentElement, window.matchMedia?.('(prefers-color-scheme: dark)'), settings.theme,
   (resolved, preference) => updateWindowTheme(preference, resolved));
+function applyReadingTheme(){
+  const hostTheme = embeddedPreview?.theme ??
+    (previewHost && document.body.matches('.vscode-dark,.vscode-high-contrast:not(.vscode-high-contrast-light)') ? 'dark' : 'light');
+  applyTheme(previewHost && settings.theme === 'system' ? hostTheme : settings.theme);
+}
 document.getElementById('optTheme').addEventListener('change', e => {
-  settings.theme = normalizeTheme(e.target.value); applyTheme(settings.theme); saveSettings();
+  settings.theme = normalizeTheme(e.target.value); applyReadingTheme(); saveSettings();
 });
 try{
   const t = JSON.parse(localStorage.getItem(TEMPLATE_KEY));
@@ -3159,8 +3184,29 @@ languageRestartNow.addEventListener('click', async () => {
   catch(error){ showToast(t('无法重启应用：') + (error.message || String(error))); }
 });
 
+const previewSettingsKeys = ['theme','legacyTreeLayout','defaultLevels','branchLineAction','nodeSelectionStyle',
+  'indexBase','underlineArrayIndexes','ignoreArrayIndexesOnHide','limitValueHeight','valueMaxLines',
+  'jsonlWrapArray','strictJsonl','vimEditing','contextMenu'];
+
 function saveSettings(){
   try{ localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }catch(_){}
+}
+
+function restorePreviewSettings(value){
+  let saved;
+  try{ saved = JSON.parse(value); }catch{ return; }
+  if(!saved || typeof saved !== 'object' || Array.isArray(saved)) return;
+  previousReadingSettings ??= {...settings};
+  for(const key of previewSettingsKeys){
+    if(Object.hasOwn(saved, key) && typeof saved[key] === typeof settings[key]) settings[key] = saved[key];
+  }
+  settings.theme = normalizeTheme(settings.theme);
+  settings.branchLineAction = normalizeBranchLineAction(settings.branchLineAction);
+  settings.contextMenu = normalizeContextMenu(settings.contextMenu);
+  applyReadingTheme();
+  applyNodeSelectionStyle();
+  applyContextMenuSettings();
+  flushReadingSettings();
 }
 function ruleSourceName(source){
   const name = typeof source === 'string' ? source : source?.name;
@@ -3707,6 +3753,11 @@ function applyContextMenuSettings(){
     button.hidden = !enabled;
     return button;
   }));
+  if(previewHost){
+    const edit = buttons.get('ctxEditNode');
+    edit.hidden = true;
+    ctxMenu.appendChild(edit);
+  }
 }
 
 function renderContextMenuSettings(focusedItem, direction){
@@ -3823,6 +3874,10 @@ for(const i of settingsPages){
   });
 }
 function openSettings(){
+  if(previewHost){
+    previewHost.postMessage({type:'openSettings'});
+    return;
+  }
   showSettingsPage(settingsPage);
   document.getElementById('optTheme').value = settings.theme;
   document.getElementById('optVimEditing').checked = settings.vimEditing === true;
@@ -4260,7 +4315,7 @@ let nativeRestore = null;
 
 /* ---------- 刷新后恢复上次打开的一组文件 ---------- */
 (function restoreOpenFiles(){
-  if(!settings.reopenLast) return;
+  if(previewHost || !settings.reopenLast) return;
 
   let rec = null;
   try{ rec = JSON.parse(localStorage.getItem(LASTFILE_KEY)); }catch(_){}
@@ -5513,6 +5568,7 @@ document.addEventListener('keydown', e => {
   const inIde = ideActive && (e.target === document.getElementById('ideInput') || e.target === document.getElementById('ideView') || e.target?.closest?.('#ideView'));
   const typing = inIde || !!e.target?.closest?.('input,textarea,select,[contenteditable]');
   const action = shortcutAction(e, macPlatform);
+  if(previewHost && action && !previewShortcuts.has(action)) return;
   const consume = callback => { e.preventDefault(); callback(); };
   if(indexPreviewActive() && !overlayOpen && !['close','nextFile','previousFile'].includes(action)){
     if(action) e.preventDefault();
@@ -5659,7 +5715,7 @@ function closeFindPanel(restoreFocus = true){
   findPanel.hidden = true;
   findDrag = null;
   saveFindPlacement();
-  const target = templateEditing ? editorSearchInput : returnFindToCanvas && !ideActive ? viewport : quickSearchInput;
+  const target = previewHost ? viewport : templateEditing ? editorSearchInput : returnFindToCanvas && !ideActive ? viewport : quickSearchInput;
   returnFindToCanvas = false;
   if(restoreFocus) target.focus({preventScroll:true});
 }
@@ -6111,6 +6167,7 @@ document.getElementById('cancelLoadBtn').addEventListener('click', () => {
     for(const job of [...fileLoads]) if(job.batch === batch) cancelFileLoad(job);
   }else activeLoad?.abort();
 });
+const previewShortcuts = new Set(['settings','find','copyNode','expandAll','collapseAll','resetView','nextMatch','previousMatch']);
 function initializeShortcutHints(){
   document.getElementById('openShortcutModifier').textContent = primaryModifier;
   document.getElementById('findShortcutLabel').textContent = shortcutText('find');
@@ -6131,6 +6188,7 @@ function initializeShortcutHints(){
   const help = document.getElementById('shortcutHelp');
   help.replaceChildren();
   for(const [action,label] of Object.entries({newDocument:t('新建空白文档'),open:t('打开文件'),save:t('保存'),saveCopy:t('另存为副本'),close:t('关闭当前文件'),undo:t('撤销修改'),redo:t('重做修改'),copyNode:t('复制选中节点内容'),find:t('查找'),nextMatch:t('下一个匹配'),previousMatch:t('上一个匹配'),format:t('格式化文档'),settings:t('打开设置'),switchView:t('切换树形 / IDE 视图'),editMode:t('切换树形编辑模式'),designMode:t('切换设计模式'),resetView:t('重置视图 / IDE 字号'),about:t('关于 JSON Atlas'),expandAll:t('展开全部 / 当前页'),collapseAll:t('全部收起'),nextFile:t('下一个文件'),previousFile:t('上一个文件')})){
+    if(previewHost && !previewShortcuts.has(action)) continue;
     const name = document.createElement('dt'), value = document.createElement('dd'), keys = document.createElement('kbd');
     const alternative = shortcutAlternativeLabel(action, macPlatform);
     name.textContent = label;
@@ -6239,7 +6297,37 @@ function initializeWebMenu(){
   bar.hidden = false;
 }
 
-if(!desktop) initializeWebMenu();
+if(!desktop && !previewHost) initializeWebMenu();
+
+if(previewHost){
+  document.body.dataset.previewHost = embeddedPreview ? 'intellij' : 'vscode';
+  const status = document.getElementById('extensionPreviewStatus');
+  status.textContent = t('正在读取文件…');
+  status.hidden = false;
+  if(!embeddedPreview){
+    const themeObserver = new MutationObserver(applyReadingTheme);
+    themeObserver.observe(document.body, {attributes:true, attributeFilter:['class']});
+  }
+  applyReadingTheme();
+  window.addEventListener('message', async ({data}) => {
+    if(data?.type === 'file' && data.bytes instanceof ArrayBuffer && typeof data.name === 'string'){
+      await loadFile(new File([data.bytes], data.name));
+      status.hidden = !!activeDoc();
+      if(status.hidden) viewport.focus({preventScroll:true});
+      else status.textContent = t('无法预览文件。');
+    }else if(data?.type === 'settings'){
+      restorePreviewSettings(data.value);
+    }else if(data?.type === 'error'){
+      status.textContent = data.text;
+      status.hidden = false;
+    }else if(data?.type === 'copied'){
+      const reply = clipboardReplies.get(data.id);
+      clipboardReplies.delete(data.id);
+      reply?.(data.ok === true);
+    }
+  });
+  previewHost.postMessage({type:'ready'});
+}
 
 function runMenuAction(action){
   if(indexPreviewActive() && action !== 'close') return;
@@ -6274,6 +6362,7 @@ function runMenuAction(action){
 }
 
 (async () => {
+  if(previewHost) return;
   restoreDrafts(!nativeRestore);
   // During startup, preserve the working copy when the shell opens its original file.
   const restoredPaths = new Set(docs.filter(doc => doc.path && doc.draftKey).map(docKey));

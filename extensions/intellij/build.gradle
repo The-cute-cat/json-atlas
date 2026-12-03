@@ -1,0 +1,57 @@
+plugins {
+    id 'java'
+    id 'org.jetbrains.intellij.platform' version '2.20.1'
+}
+
+group = 'io.github.thecutecat'
+version = '0.1.6'
+
+repositories {
+    mavenCentral()
+    intellijPlatform { defaultRepositories() }
+}
+
+dependencies {
+    intellijPlatform {
+        def idePath = providers.gradleProperty('idePath').orNull
+        if (idePath) {
+            local(idePath)
+        } else {
+            intellijIdea('2026.2.0.1')
+        }
+        bundledPlugin('com.intellij.modules.jcef')
+    }
+}
+
+def changelog = layout.projectDirectory.file('CHANGELOG.md')
+def changelogHtml = providers.fileContents(changelog).asText.map { markdown ->
+    def escape = { text -> text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;') }
+    markdown.split(/(?m)^## /).drop(1).collect { section ->
+        def lines = section.readLines()
+        def entries = lines.findAll { it.startsWith('- ') }
+            .collect { '<li>' + escape(it.substring(2)) + '</li>' }.join('\n')
+        '<h3>' + escape(lines.first()) + '</h3>\n<ul>\n' + entries + '\n</ul>'
+    }.join('\n')
+}
+
+intellijPlatform {
+    pluginConfiguration {
+        changeNotes.set(changelogHtml)
+        ideaVersion {
+            sinceBuild = '262'
+            untilBuild = '262.*'
+        }
+    }
+    instrumentCode = false
+}
+
+def preview = layout.projectDirectory.file('../../dist/intellij/preview.html')
+tasks.named('processResources') {
+    doFirst {
+        if (!preview.asFile.isFile()) {
+            throw new GradleException('Run npm run build:intellij-preview at the repository root first.')
+        }
+    }
+    from(preview)
+    from(changelog)
+}

@@ -110,6 +110,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --release --locked indexed::benc
 
 发布前核对 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 和 `src-tauri/tauri.conf.json` 中的应用版本，并更新 [CHANGELOG](CHANGELOG.md)。版本号应与标签去掉前缀 `v` 后完全一致，包含预发布后缀。
 
+桌面应用及 IDE 插件的更新日志统一使用简体中文。发布插件时同步更新 [VS Code 更新日志](extensions/vscode/CHANGELOG.md)或 [IntelliJ Platform 更新日志](extensions/intellij/CHANGELOG.md)。IntelliJ 的「What's New」由插件更新日志在打包时生成。
+
 在 PowerShell 中可执行版本一致性检查：
 
 ```powershell
@@ -123,6 +125,8 @@ node scripts/check-release.js
 | --- | --- | --- |
 | `vX.Y.Z-alpha.N`、`vX.Y.Z-beta.N`、`vX.Y.Z-rc.N` | 预发布草稿 | NSIS 安装包、免安装 ZIP |
 | `vX.Y.Z` | 正式版草稿 | NSIS 安装包、MSI 安装包、免安装 ZIP |
+
+标签包含插件源码时，**Release** 工作流还会构建并上传 `json-atlas-<插件版本>.vsix` 与 `json-atlas-intellij-<插件版本>.zip` 到同一个草稿。插件版本取自各自的构建配置，可以与桌面应用标签不同。重跑早期标签时，仅构建该标签包含的产物。
 
 维护者验证安装包和发布说明后，再到 GitHub Releases 公开草稿。预发布用户可从 Releases 页面手动下载，应用内检查更新面向正式版。预发布验证完成后，将各处版本号更新为正式版（例如 `0.5.0`），提交并推送新的正式版标签 `v0.5.0`。
 

@@ -60,3 +60,9 @@ Desktop.ini
 # 旧版站点本地产物；新构建统一输出到已忽略的 dist/site/
 site/assets/
 site/app.html
+/extensions/intellij/.gradle/
+/extensions/intellij/.intellijPlatform/
+/extensions/intellij/build/
+/extensions/intellij/bin/
+# 在仓库根执行 Gradle（例如 gradle -p extensions/intellij）时生成的缓存
+/.gradle/

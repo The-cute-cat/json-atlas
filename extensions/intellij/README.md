@@ -1,0 +1,21 @@
+# JSON Atlas for IntelliJ Platform
+
+Right-click a local `.json`, `.jsonl`, `.ndjson`, or `.jsonlines` file in the Project tool window and choose **Open in JSON Atlas**. The action is also available via **Find Action** when a supported file is selected or active. The preview opens as a **[JSON Atlas]** tab in the main editor area with the tree canvas, search, zoom, and node path and value copying. Double-clicking the source file still opens the standard text editor.
+
+The preview reads the saved file in read-only mode, up to 32 MiB. Close and reopen the tab to reload saved changes. It targets IntelliJ Platform build 262 (2026.2) with a working JCEF runtime. The plugin declares platform and JCEF dependencies, so the same ZIP can be tested across products on that platform build. Product-specific language plugins are unnecessary.
+
+Right-click the canvas to expand, collapse, or reset the view. Press **Ctrl+F** (**Cmd+F** on macOS) with the preview focused to search. Configure the preview in **Settings → Tools → JSON Atlas**. Previously saved preferences are retained.
+
+See the [Chinese changelog](CHANGELOG.md) or the **What's New** tab in the IDE's plugin settings.
+
+## Build
+
+Use Node.js 26, JDK 25, and Gradle 9. From the repository root:
+
+```shell
+npm ci
+npm run build:intellij-preview
+gradle -p extensions/intellij buildPlugin
+```
+
+Add `-PidePath="D:/path/to/IDE"` to build against a local 2026.2 IDE installation. The ZIP is in `extensions/intellij/build/distributions`. Install it via **Settings → Plugins → ⚙ → Install Plugin from Disk…**. For an isolated development instance, replace `buildPlugin` with `runIde`.

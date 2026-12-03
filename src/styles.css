@@ -38,6 +38,8 @@ button,input{font:inherit}
   font-size:13px;
 }
 #webMenuBar[hidden],.web-menu-popup[hidden]{display:none}
+[data-preview-host] :is(#landing, #fileRail, #readerToolbar, #ctxEditNode, #updateNotice){display:none!important}
+[data-preview-host] #extensionPreviewStatus{margin:24px;color:var(--muted)}
 #webMenuBar:not([hidden]) ~ :is(#landing,#viewer){height:calc(100% - var(--web-menu-height))}
 .web-menu-group{position:relative}
 #webMenuBar button{border:0;border-radius:4px;background:transparent;color:var(--text);cursor:pointer}

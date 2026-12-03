@@ -94,6 +94,8 @@ function reader(storage = new Map(), native = {}) {
   const keyListeners = new Map();
   let toolbarBottom = 54;
   const document = {
+    body: new Element(),
+    documentElement: new Element(),
     getElementById(id) {
       if (!elements.has(id)) {
         elements.set(id, new Element());
@@ -134,6 +136,28 @@ function reader(storage = new Map(), native = {}) {
       state: () => ({ activeDocId, currentRootLabel, doc: activeDoc(), view: { ...mainView.state } }) });`, context);
   return { api, elements, storage, keyListeners, window: context.window, setToolbarBottom: value => {toolbarBottom=value;}, flush: async () => { while (frames.length) await frames.shift()(); } };
 }
+
+test('embedded previews apply live IDE preferences and delegate opening settings', async () => {
+  const messages = [];
+  const windowListeners = new Map();
+  const {api, elements} = reader(new Map(), {
+    window:{innerWidth:1440, innerHeight:900, addEventListener:(type, handler) => windowListeners.set(type, handler),
+      jsonAtlasPreviewHost:{theme:'dark',postMessage:message => messages.push(message)}}
+  });
+  assert.equal(messages[0].type, 'ready');
+  await windowListeners.get('message')({data:{type:'settings',value:'{"indexBase":1,"strictJsonl":true}'}});
+  const doc = api.buildDoc('{"value":42}\ninvalid\n', 'sample.jsonl', 21);
+  api.add(doc);
+  api.activateDoc(doc.id);
+  assert.ok(api.resolveDoc(doc).error);
+  assert.equal(elements.has('ctxCanvasSettings'), false);
+  assert.equal(elements.has('ctxCanvasFind'), false);
+  elements.get('settingsBtn').click();
+  assert.equal(messages.at(-1).type, 'openSettings');
+  assert.equal(elements.get('settingsMask').classList.contains('open'), false);
+  await windowListeners.get('message')({data:{type:'settings',value:'{"strictJsonl":false}'}});
+  assert.equal(api.resolveDoc(doc).error, undefined);
+});
 
 test('desktop settings export uses the save dialog and handles cancellation and errors', async () => {
   const calls = [];

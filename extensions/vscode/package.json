@@ -1,0 +1,220 @@
+{
+  "name": "json-atlas",
+  "displayName": "JSON Atlas",
+  "description": "Explore and search local JSON and JSON Lines files on a tree canvas.",
+  "version": "0.1.5",
+  "publisher": "The-cute-cat",
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "https://github.com/The-cute-cat/json-atlas.git" },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Visualization"],
+  "main": "./extension.cjs",
+  "activationEvents": ["onStartupFinished"],
+  "extensionKind": ["ui"],
+  "icon": "icon.png",
+  "files": ["extension.cjs", "preview.html", "icon.png", "LICENSE", "README.md", "CHANGELOG.md"],
+  "contributes": {
+    "configuration": {
+      "title": "JSON Atlas",
+      "properties": {
+        "jsonAtlas.theme": {
+          "type": "string",
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ],
+          "default": "system",
+          "enumDescriptions": [
+            "Follow the IDE theme.",
+            "Light.",
+            "Dark."
+          ],
+          "description": "Preview color theme.",
+          "scope": "resource"
+        },
+        "jsonAtlas.legacyTreeLayout": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use the horizontal tree layout.",
+          "scope": "resource"
+        },
+        "jsonAtlas.defaultLevels": {
+          "type": "integer",
+          "enum": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "default": 0,
+          "description": "Number of levels to expand when opening a preview.",
+          "scope": "resource"
+        },
+        "jsonAtlas.branchLineAction": {
+          "type": "string",
+          "enum": [
+            "off",
+            "jump",
+            "collapse"
+          ],
+          "default": "jump",
+          "description": "Action when double-clicking a branch line.",
+          "scope": "resource"
+        },
+        "jsonAtlas.nodeSelectionStyle": {
+          "type": "boolean",
+          "default": false,
+          "description": "Outline the selected node.",
+          "scope": "resource"
+        },
+        "jsonAtlas.indexBase": {
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ],
+          "default": 0,
+          "description": "First displayed array index. Copied paths always use zero-based indexes.",
+          "scope": "resource"
+        },
+        "jsonAtlas.underlineArrayIndexes": {
+          "type": "boolean",
+          "default": false,
+          "description": "Underline array indexes instead of using highlighted brackets.",
+          "scope": "resource"
+        },
+        "jsonAtlas.ignoreArrayIndexesOnHide": {
+          "type": "boolean",
+          "default": false,
+          "description": "Ignore array indexes when temporarily hiding nodes.",
+          "scope": "resource"
+        },
+        "jsonAtlas.limitValueHeight": {
+          "type": "boolean",
+          "default": false,
+          "description": "Limit the displayed height of long node values.",
+          "scope": "resource"
+        },
+        "jsonAtlas.valueMaxLines": {
+          "type": "integer",
+          "enum": [
+            3,
+            6,
+            10,
+            20
+          ],
+          "default": 6,
+          "description": "Maximum displayed lines when value height is limited.",
+          "scope": "resource"
+        },
+        "jsonAtlas.jsonlWrapArray": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show JSON Lines records in an array. When disabled, show only the first record.",
+          "scope": "resource"
+        },
+        "jsonAtlas.strictJsonl": {
+          "type": "boolean",
+          "default": false,
+          "description": "Reject JSON Lines containing invalid records or comments.",
+          "scope": "resource"
+        },
+        "jsonAtlas.vimEditing": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable Vim-style navigation and search in the preview.",
+          "scope": "resource"
+        },
+        "jsonAtlas.contextMenu": {
+          "type": "array",
+          "default": [
+            {
+              "id": "ctxCopyPath",
+              "enabled": true
+            },
+            {
+              "id": "ctxExpandSubtree",
+              "enabled": true
+            },
+            {
+              "id": "ctxCollapse",
+              "enabled": true
+            },
+            {
+              "id": "ctxHideNode",
+              "enabled": true
+            },
+            {
+              "id": "ctxViewFull",
+              "enabled": false
+            },
+            {
+              "id": "ctxCopy",
+              "enabled": false
+            }
+          ],
+          "description": "Ordered node menu items and their visibility. Edit the array in settings.json to change the order.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "enabled"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": [
+                  "ctxCopyPath",
+                  "ctxExpandSubtree",
+                  "ctxCollapse",
+                  "ctxHideNode",
+                  "ctxViewFull",
+                  "ctxCopy"
+                ],
+                "enumDescriptions": [
+                  "Copy path",
+                  "Expand descendants",
+                  "Collapse descendants",
+                  "Temporarily hide",
+                  "View full value",
+                  "Copy value"
+                ]
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            }
+          },
+          "scope": "resource"
+        }
+      }
+    },
+    "commands": [
+      { "command": "jsonAtlas.openPreview", "title": "Open in JSON Atlas" }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "jsonAtlas.openPreview",
+          "when": "resourceScheme == file && !explorerResourceIsFolder && resourceExtname =~ /^[.](json|jsonl|ndjson|jsonlines)$/i",
+          "group": "navigation"
+        }
+      ]
+    },
+    "customEditors": [
+      {
+        "viewType": "jsonAtlas.preview",
+        "displayName": "JSON Atlas",
+        "selector": [
+          { "filenamePattern": "*.json" },
+          { "filenamePattern": "*.jsonl" },
+          { "filenamePattern": "*.ndjson" },
+          { "filenamePattern": "*.jsonlines" }
+        ],
+        "priority": "option"
+      }
+    ]
+  }
+}
