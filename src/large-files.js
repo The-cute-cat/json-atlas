@@ -9,6 +9,59 @@ export function normalizeThreshold(value) {
   return [32, 64, 128, 256].includes(number) ? number : DEFAULT_LARGE_FILE_MIB;
 }
 export const needsIndex = (size, threshold) => size > normalizeThreshold(threshold) * 1024 * 1024;
+
+export class IndexTimeEstimate {
+  #startedAt;
+  #sample;
+  #lastBytes;
+  #rates = [];
+  #msPerByte;
+  #slow = false;
+
+  constructor(size) {
+    this.size = size;
+  }
+
+  reset() {
+    this.#startedAt = this.#sample = this.#lastBytes = this.#msPerByte = undefined;
+    this.#rates = [];
+    this.#slow = false;
+  }
+
+  update(bytes, now = performance.now()) {
+    if (!Number.isFinite(bytes) || bytes < 0) return null;
+    if (bytes >= this.size) {
+      this.reset();
+      return null;
+    }
+    if (this.#startedAt === undefined || bytes < this.#lastBytes) {
+      // A failed JSON scan can start over in JSONL mode.
+      this.reset();
+      this.#startedAt = now;
+    }
+    this.#lastBytes = bytes;
+    // Opening throughput can be inflated by read-ahead and buffered writes.
+    // Skip the first second, then take the median of recent one-second samples.
+    const age = now - this.#startedAt;
+    if (age < 1000) return null;
+    const sample = this.#sample ??= { bytes, now };
+    const elapsed = now - sample.now;
+    if (elapsed >= 1000 && bytes > sample.bytes) {
+      this.#sample = { bytes, now };
+      this.#rates.push(elapsed / (bytes - sample.bytes));
+      if (this.#rates.length > 3) this.#rates.shift();
+      if (this.#rates.length === 3) {
+        const [fastest, median, slowest] = [...this.#rates].sort((a, b) => a - b);
+        if (this.#slow || slowest <= fastest * 1.35 || age >= 8000) {
+          this.#msPerByte = median;
+          this.#slow ||= median * this.size > 10_000;
+        }
+      }
+    }
+    return this.#slow ? Math.ceil(this.#msPerByte * (this.size - bytes) / 1000) : null;
+  }
+}
+
 let sourceSequence = 0;
 
 /** Native I/O is injected so lifecycle and paging can be tested without Tauri. */
@@ -224,6 +277,6 @@ export class IndexedDataSource {
     for (const cancel of this.#searchJobs.values()) cancel();
     this.#closed = true;
     this.#version++; this.#cache.deleteOwner(this.#owner); this.#inflight.clear();
-    this.#request('close', this.#id, forget ? { forget } : {}).catch(console.error);
+    return this.#request('close', this.#id, forget ? { forget } : {}).catch(console.error);
   }
 }

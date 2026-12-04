@@ -324,10 +324,7 @@ pub(crate) fn open(
     } = options;
     let entry = if reuse {
         fs::canonicalize(path).ok().and_then(|canonical| {
-            let key = format!(
-                "{:x}",
-                Sha256::digest(canonical.as_os_str().as_encoded_bytes())
-            );
+            let key = crate::cache_directory::source_key(&canonical);
             let dir = dir.join("reopen-v1").join(key);
             fs::create_dir_all(&dir).ok().map(|_| Entry(dir))
         })
@@ -337,7 +334,9 @@ pub(crate) fn open(
     if let Some(entry) = entry.as_ref() {
         entry.clean_abandoned();
         if let Some(manifest) = entry.read() {
-            let stamp = Stamp::file(&File::open(path).map_err(err)?)?;
+            let mut source = File::open(path).map_err(err)?;
+            Indexed::check_source_prefix(&mut source)?;
+            let stamp = Stamp::file(&source)?;
             let index = entry.index(&manifest.generation);
             // Size mismatches never need a hash. Known metadata changes require
             // confirmation before exposing byte offsets from an older version.
@@ -571,6 +570,45 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.dir);
         }
+    }
+
+    #[test]
+    fn moved_generation_reopens_without_reindexing() {
+        use crate::cache_directory;
+        let fixture = Fixture::new("json", r#"[{"value":42}]"#);
+        let (doc, _) = fixture.open("123-456-original", true);
+        let old = doc.index_path.clone();
+        assert!(verify(&Mutex::new(doc)).unwrap());
+        let destination = Fixture::new("json", "[]");
+        let config = destination
+            .dir
+            .join("settings")
+            .join("index-directory.json");
+        let (target, remaining) =
+            cache_directory::migrate(&fixture.dir, &destination.dir.to_string_lossy(), &config)
+                .unwrap();
+        assert_eq!(remaining, 0);
+        assert!(!old.exists());
+        assert!(fixture.path.exists());
+        let (mut reopened, _) = open(
+            fixture.path.to_str().unwrap(),
+            &cache_directory::location(&config, &fixture.dir).unwrap(),
+            "123-457-reopened",
+            &AtomicBool::new(false),
+            &|bytes| assert!(bytes.is_none(), "the migrated index should be reused"),
+            Options {
+                wrap: true,
+                strict: false,
+                reuse: true,
+                verify_first: true,
+            },
+        )
+        .unwrap();
+        assert!(reopened.index_path.starts_with(target));
+        assert_eq!(
+            reopened.text(&[json!(0), json!("value")], true).unwrap(),
+            "42"
+        );
     }
 
     #[test]

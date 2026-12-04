@@ -175,6 +175,15 @@
   <div class="edit-actions"><button id="valueEditCancel" type="button">取消</button><button type="submit">应用修改</button></div></form>
 </dialog>
 <dialog id="discardEditDialog" class="value-edit-dialog"><h2>有尚未保存的修改</h2><p id="discardEditMessage">关闭后会丢弃工作副本中的修改。可先取消并保存或另存为。</p><div class="edit-actions"><button id="discardEditCancel" autofocus>取消</button><button id="discardEditConfirm">丢弃修改并关闭</button><button id="saveEditsOnClose" hidden>保存并关闭</button></div></dialog>
+<dialog id="cacheMaintenanceDialog" class="value-edit-dialog" aria-labelledby="cacheMaintenanceTitle">
+  <h2 id="cacheMaintenanceTitle">迁移索引缓存</h2>
+  <p id="cacheMaintenanceMessage" role="status"></p>
+  <p id="cacheMaintenanceTarget" class="resource-value"></p>
+  <div class="edit-actions">
+    <button type="button" id="cacheMaintenanceCancel" autofocus>取消</button>
+    <button type="button" id="cacheMaintenanceConfirm">开始迁移</button>
+  </div>
+</dialog>
 <dialog id="languageRestartDialog" class="value-edit-dialog" aria-labelledby="languageRestartTitle">
   <h2 id="languageRestartTitle">应用语言更改</h2>
   <p id="languageRestartMessage"></p>
@@ -536,7 +545,27 @@
             </div>
             <div class="settings-row">
               <div>
-                <div class="s-label">索引子页缓存</div>
+                <div class="s-label">当前文件</div>
+                <div class="s-hint resource-value" id="activeFileResourceStatus"></div>
+              </div>
+            </div>
+            <div class="settings-row" id="nativeResourceRow" hidden>
+              <div>
+                <div class="s-label">磁盘与进程内存</div>
+                <div class="s-hint resource-value" id="indexDiskResourceStatus"></div>
+                <div class="s-hint resource-value" id="nativeMemoryResourceStatus"></div>
+                <div class="s-hint">磁盘缓存按应用索引文件大小合计，包含后台和保留的索引。桌面进程内存与界面 JavaScript 堆分别统计。</div>
+                <div class="s-hint resource-value" id="indexCacheDirectory"></div>
+                <div class="index-cache-actions">
+                  <button class="tf-btn" id="cleanIndexCache" type="button">清理未列出的索引</button>
+                  <button class="tf-btn" id="moveIndexCache" type="button">更改缓存目录…</button>
+                </div>
+                <div class="s-hint" id="indexCacheWaitHint" hidden>请等待当前文件加载和索引核验完成。</div>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="s-label">前端索引子页缓存</div>
                 <div class="s-hint" id="indexCacheStatus"></div>
                 <div class="s-hint">用量仅估算前端保留的索引子页。该预算由所有索引文件共享。</div>
               </div>

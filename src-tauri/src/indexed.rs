@@ -1,6 +1,9 @@
 //! A bounded-memory JSON scanner. The preorder index lives on disk; only the
 //! parser stack, fixed-size I/O buffers and one page of previews stay in memory.
-use crate::native_error::NativeError;
+use crate::{
+    documents::{check_document_prefix, DOCUMENT_PREFIX_BYTES},
+    native_error::NativeError,
+};
 use serde_json::{json, Value};
 use std::{
     collections::{hash_map::RandomState, HashMap},
@@ -83,6 +86,18 @@ impl Drop for SearchLease {
     }
 }
 impl IndexState {
+    pub(crate) fn open_index_paths(&self) -> Result<Vec<(PathBuf, PathBuf)>> {
+        self.sessions
+            .lock()
+            .map_err(err)?
+            .values()
+            .map(|doc| {
+                let doc = doc.lock().map_err(err)?;
+                Ok((doc.source_path.clone(), doc.index_path.clone()))
+            })
+            .collect()
+    }
+
     pub fn begin_search(&self, id: &str, query_id: &str) -> Result<SearchLease> {
         if query_id.is_empty()
             || query_id.len() > 100
@@ -770,6 +785,16 @@ impl Drop for Indexed {
     }
 }
 impl Indexed {
+    fn check_source_prefix(source: &mut File) -> Result<()> {
+        let mut prefix = Vec::with_capacity(DOCUMENT_PREFIX_BYTES);
+        (&mut *source)
+            .take(DOCUMENT_PREFIX_BYTES as u64)
+            .read_to_end(&mut prefix)
+            .map_err(err)?;
+        source.rewind().map_err(err)?;
+        check_document_prefix(&prefix)
+    }
+
     pub fn open(
         path: &str,
         index_path: PathBuf,
@@ -777,6 +802,7 @@ impl Indexed {
         progress: &dyn Fn(u64),
     ) -> Result<Self> {
         let mut doc = Self::empty(path, index_path)?;
+        Self::check_source_prefix(&mut doc.source)?;
         let ext = Path::new(path)
             .extension()
             .and_then(|s| s.to_str())
@@ -1282,8 +1308,32 @@ impl Indexed {
         }
         Ok(d)
     }
+    fn index_file_bytes(&self) -> Option<u64> {
+        let files = [&self.index, &self.children, &self.branches, &self.keys];
+        let bytes = files.into_iter().flatten().try_fold(0u64, |total, file| {
+            Some(total.saturating_add(file.metadata().ok()?.len()))
+        })?;
+        let long = self.jsonl.as_ref().and_then(|lines| lines.long.as_ref());
+        Some(bytes.saturating_add(match long {
+            Some(index) => index.index_file_bytes()?,
+            None => 0,
+        }))
+    }
+
     pub fn info(&mut self, wrap: bool, strict: bool) -> Result<Value> {
         self.check()?;
+        if self.kind == "jsonl"
+            && self.bad + self.comments > 0
+            && self
+                .source_path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        {
+            return Err(NativeError::localized(
+                "This file is neither a complete JSON document nor JSONL with every record valid. If you intend to skip invalid lines, verify the contents and open it with a .jsonl extension.",
+                "此文件既不是完整的 JSON，也不是每行均有效的 JSONL。若需要跳过坏行，请确认内容后使用 .jsonl 后缀打开。",
+            ));
+        }
         if strict && self.kind == "jsonl" && self.bad + self.comments > 0 {
             let invalid_lines = self.bad + self.comments;
             return Err(NativeError::localized(
@@ -1297,7 +1347,7 @@ impl Indexed {
             self.describe(self.root_id(wrap), &[])?
         };
         Ok(
-            json!({"root":root,"kind":self.kind,"records":self.records,"badCount":self.bad,"commentCount":self.comments,"searchBatch":true,"nativeSearch":true}),
+            json!({"root":root,"kind":self.kind,"records":self.records,"badCount":self.bad,"commentCount":self.comments,"indexBytes":self.index_file_bytes(),"searchBatch":true,"nativeSearch":true}),
         )
     }
     pub fn search_pages(&mut self, paths: &[Vec<Value>], wrap: bool) -> Result<Value> {
@@ -2057,6 +2107,36 @@ mod tests {
         );
     }
     #[test]
+    fn file_open_rejects_binary_prefixes_and_partial_json_fallback() {
+        for bytes in [
+            b"%PDF-1.7\n42".as_slice(),
+            b"PK\x03\x04\n42",
+            b"\x00\x00\x00\x18ftyp",
+            b"\xff\xfe4\0",
+        ] {
+            let (p, i) = fixture(bytes, "jsonl");
+            assert!(Indexed::open(
+                p.to_str().unwrap(),
+                i.clone(),
+                &AtomicBool::new(false),
+                &|_| panic!("binary file should be rejected before scanning"),
+            )
+            .is_err());
+            assert!(!i.exists());
+            std::fs::remove_file(p).unwrap();
+        }
+        run(b"# Markdown heading\n42", "json", |doc| {
+            assert!(doc.info(true, false).is_err());
+        });
+        run(b"# JSONL comment\n42", "jsonl", |doc| {
+            assert_eq!(doc.info(true, false).unwrap()["records"], 1);
+        });
+        run(b"42\n43", "json", |doc| {
+            assert_eq!(doc.info(true, false).unwrap()["records"], 2);
+        });
+    }
+
+    #[test]
     fn invalid_utf8_escapes_grammar_and_cancel_cleanup() {
         for bytes in [
             b"{\"x\":\"\xFF\"}".as_slice(),
@@ -2164,7 +2244,17 @@ mod tests {
         .unwrap();
         assert_eq!(i.metadata().unwrap().len(), 12);
         assert!(nodes.exists());
-        assert_eq!(d.info(true, false).unwrap()["root"]["childCount"], 3);
+        let info = d.info(true, false).unwrap();
+        assert_eq!(info["root"]["childCount"], 3);
+        let expected_bytes: u64 = [&i, &nodes]
+            .into_iter()
+            .flat_map(|base| {
+                ["", ".children", ".branches", ".keys"].map(|part| sidecar(base, part))
+            })
+            .filter_map(|path| path.metadata().ok())
+            .map(|metadata| metadata.len())
+            .sum();
+        assert_eq!(info["indexBytes"], expected_bytes);
         assert_eq!(
             d.text(&[json!(1), json!("nested"), json!(0), json!("ok")], true)
                 .unwrap(),

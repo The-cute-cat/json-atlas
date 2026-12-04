@@ -3,7 +3,7 @@ import manifest from '../package.json';
 import { pagedChildren, discardPagedTree } from './paging.js';
 import { MemoryDataSource } from './data-source.js';
 import { sharedPageCache } from './page-cache.js';
-import { normalizeThreshold, needsIndex } from './large-files.js';
+import { normalizeThreshold, needsIndex, IndexTimeEstimate } from './large-files.js';
 import { ViewportWindow } from './viewport-window.js';
 import { NodeBudget } from './node-budget.js';
 import { compileSearch } from './search-pattern.js';
@@ -16,7 +16,7 @@ import { openAbout } from './about.js';
 import { openUpdateCheck } from './update-dialog.js';
 import { isMacPlatform, shortcutLabel, shortcutAction, shortcutAlternativeLabel } from './shortcuts.js';
 import { MAX_FILE_BYTES, parseDocument, encodeDataPath as encodePath, normalizeDataPath as normalizePath, isHiddenDataPath } from './data.js';
-import { updateDocumentMenu, saveNativeDocument, saveDocumentCopy, guardEditedClose, desktop, readNativeFile, statNativeFile, openIndexedFile, selectNativeFiles, updateWindowTitle, connectDesktop, restartApplication } from './desktop.js';
+import { updateDocumentMenu, saveNativeDocument, saveDocumentCopy, guardEditedClose, desktop, readNativeFile, readResourceUsage, selectIndexCacheParent, maintainIndexCache, statNativeFile, openIndexedFile, selectNativeFiles, updateWindowTitle, connectDesktop, restartApplication } from './desktop.js';
 import { generateModel } from './model-export.js';
 import { highlightModelCode } from './model-highlight.js';
 
@@ -700,6 +700,14 @@ const fileRail = document.getElementById('fileRail');
 const loadingStatus = document.getElementById('loadingStatus');
 const loadingLabel = document.getElementById('loadingLabel');
 const loadingProgress = document.getElementById('loadingProgress');
+
+function withIndexTimeEstimate(label, seconds){
+  if(seconds === null || seconds === undefined) return label;
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  const time = minutes ? msg`${minutes} 分 ${remainder} 秒` : msg`${remainder} 秒`;
+  return msg`预计剩余 ${time} · ${label}`;
+}
 const indexPreviewStatus = document.getElementById('indexPreviewStatus');
 const indexPreviewLabel = document.getElementById('indexPreviewLabel');
 const readerToolbar = document.getElementById('readerToolbar');
@@ -886,7 +894,7 @@ function scheduleMemoryRelease(){
 }
 
 function releaseDocument(doc){
-  doc.source?.dispose();
+  const closing = doc.source?.dispose();
   Object.assign(doc, {
     unloaded:'idle', source:undefined, parsed:undefined, records:null, bad:[], data:undefined,
     ideDraft:undefined, ideProjection:undefined, ideRows:undefined, ideScopePairs:undefined
@@ -896,6 +904,7 @@ function releaseDocument(doc){
     doc.savedText = undefined;
     doc.diskText = undefined;
   }
+  return closing;
 }
 
 function enforceResidentLimit(){
@@ -1128,10 +1137,14 @@ function railMeta(doc, problem = fileProblem(doc)){
 }
 
 let railPreview = null, railList = null, railPreviewRange = '';
+let railAdd;
+const railRows = new Map();
 function setRailFileDetails(doc, tab, meta, text, error){
-  meta.textContent = text;
-  tab.title = `${doc.path || doc.name}\n${text}${error ? '\n' + error : ''}`;
-  tab.setAttribute('aria-label', `${doc.name}，${text}`);
+  if(meta.textContent !== text) meta.textContent = text;
+  const title = `${doc.path || doc.name}\n${text}${error ? '\n' + error : ''}`;
+  if(tab.title !== title) tab.title = title;
+  const label = `${doc.name}，${text}`;
+  if(tab.getAttribute('aria-label') !== label) tab.setAttribute('aria-label', label);
 }
 
 function updateRailFileDetails(doc){
@@ -1223,13 +1236,7 @@ function syncRailPreview(){
 if(typeof ResizeObserver === 'function') new ResizeObserver(syncRailPreview).observe(fileRail);
 else window.addEventListener('resize', syncRailPreview);
 
-function renderRail(){
-  pendingRailRefresh = false;
-  refreshMemoryStats();
-  const previousScroll = railList?.scrollTop || 0;
-  applyRailStyle();
-  fileRail.innerHTML = '';
-
+function initializeRail(){
   /* 展开时才浮出的毛玻璃底：与文件列表分开，折叠时侧栏完全透明 */
   const glass = document.createElement('div');
   glass.className = 'rail-glass';
@@ -1240,71 +1247,9 @@ function renderRail(){
   list.setAttribute('tabindex', '0');
   list.setAttribute('aria-label', t('已打开的文件列表，可滚动'));
 
-  const openKeys = new Set(docs.map(docKey));
-  const jobsByPath = new Map(fileLoads.filter(job => job.key).map(job => [job.key, job]));
-  const pending = fileLoads.filter(job => !job.key || !openKeys.has(job.key));
-  const entries = [...docs, ...pending].sort((a,b) => (a.loadOrder || 0) - (b.loadOrder || 0));
-  entries.forEach(doc => {
-    const job = doc.file ? doc : jobsByPath.get(docKey(doc));
-    const loading = job || doc.indexRebuild;
-    const problem = loading ? {} : fileProblem(doc);
-    const metaText = loading ? t('正在加载…') : railMeta(doc, problem);
-    const slot = document.createElement('div');
-    slot.className = 'file-slot'
-      + (doc.id === activeDocId ? ' active' : '')
-      + (loading ? ' loading' : '')
-      + (!loading && doc.unloaded === 'idle' ? ' released' : '')
-      + (job && job === selectedLoad ? ' requested' : '')
-      + (problem.error ? ' error' : problem.skipped ? ' warning' : '');
-    slot.dataset.id = doc.id;
-
-    const tab = document.createElement('div');
-    tab.className = 'file-tab';
-    if(loading) tab.setAttribute('aria-busy', 'true');
-    tab.setAttribute('aria-current', doc.id === activeDocId ? 'true' : 'false');
-
-    const dot = document.createElement('span');
-    dot.className = 'file-dot';
-
-    const info = document.createElement('div');
-    info.className = 'file-info';
-    const nm = document.createElement('div');
-    nm.className = 'file-tab-name';
-    nm.textContent = doc.name;
-    const meta = document.createElement('div');
-    meta.className = 'file-tab-meta';
-    setRailFileDetails(doc, tab, meta, metaText, problem.error);
-    info.append(nm, meta);
-
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.className = 'file-close';
-    close.textContent = '✕';
-    close.title = t('关闭这份文件');
-    close.addEventListener('click', e => {
-      e.stopPropagation();
-      if(job) cancelFileLoad(job);
-      if(!doc.file) closeDoc(doc.id);
-    });
-
-    tab.append(dot, info, close);
-    const openFile = () => {
-      if(job) prioritizeFileLoad(job);
-      else if(doc.id !== activeDocId || selectedLoad) activateDoc(doc.id);
-    };
-    tab.addEventListener('click', openFile);
-    slot.addEventListener('click', event => {
-      if(event.target === slot) openFile();
-    });
-
-    slot.appendChild(tab);
-    list.appendChild(slot);
-  });
-
-  const sep = document.createElement('div');
-  sep.className = 'rail-sep';
-  list.appendChild(sep);
-
+  const separator = document.createElement('div');
+  separator.className = 'rail-sep';
+  list.appendChild(separator);
   /* 末尾的「打开文件」色条：折叠时虚线轮廓，展开后是一行入口 */
   const addInfo = document.createElement('div');
   addInfo.className = 'file-info';
@@ -1325,7 +1270,7 @@ function renderRail(){
   addTab.append(plus, addInfo);
   addTab.addEventListener('click', () => chooseFiles());
 
-  const add = document.createElement('div');
+  const add = railAdd = document.createElement('div');
   add.className = 'file-slot rail-add';
   add.inert = indexPreviewActive();
   add.title = t('打开更多文件（可多选，也可把文件拖进来）');
@@ -1338,9 +1283,123 @@ function renderRail(){
   railPreview.setAttribute('aria-hidden', 'true');
   railPreviewRange = '';
   fileRail.append(railPreview, railScrollUp, list, railScrollDown);
-  list.scrollTop = previousScroll;
+}
+
+function createRailRow(){
+  const slot = document.createElement('div');
+  const tab = document.createElement('div');
+  tab.className = 'file-tab';
+
+  const dot = document.createElement('span');
+  dot.className = 'file-dot';
+
+  const info = document.createElement('div');
+  info.className = 'file-info';
+  const nm = document.createElement('div');
+  nm.className = 'file-tab-name';
+  const meta = document.createElement('div');
+  meta.className = 'file-tab-meta';
+  info.append(nm, meta);
+
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'file-close';
+  close.textContent = '✕';
+  close.title = t('关闭这份文件');
+  const row = { slot, tab, nm, meta };
+  close.addEventListener('click', e => {
+    e.stopPropagation();
+    const {doc, job} = row;
+    if(job) cancelFileLoad(job);
+    if(!doc.file) closeDoc(doc.id);
+  });
+
+  tab.append(dot, info, close);
+  const openFile = () => {
+    const {doc, job} = row;
+    if(job) prioritizeFileLoad(job);
+    else if(doc.id !== activeDocId || selectedLoad) activateDoc(doc.id);
+  };
+  tab.addEventListener('click', openFile);
+  slot.addEventListener('click', event => {
+    if(event.target === slot) openFile();
+  });
+
+  slot.appendChild(tab);
+  return row;
+}
+
+function renderRail(){
+  pendingRailRefresh = false;
+  refreshMemoryStats();
+  if(!railList){
+    applyRailStyle();
+    initializeRail();
+  }
+
+  const openKeys = new Set(docs.map(docKey));
+  const jobsByPath = new Map(fileLoads.filter(job => job.key).map(job => [job.key, job]));
+  const pending = fileLoads.filter(job => !job.key || !openKeys.has(job.key));
+  const entries = [...docs, ...pending].sort((a,b) => (a.loadOrder || 0) - (b.loadOrder || 0));
+  const keys = entries.map(doc => doc.loadOrder ?? doc.id);
+  const visible = new Set(keys);
+  for(const [key, row] of railRows){
+    if(visible.has(key)) continue;
+    row.slot.remove();
+    railRows.delete(key);
+  }
+
+  // Keep the scrollport and the row under the pointer attached while jobs finish.
+  let nextSlot = railList.firstElementChild;
+  entries.forEach((doc, index) => {
+    const key = keys[index];
+    const row = railRows.get(key) || createRailRow();
+    railRows.set(key, row);
+    const {slot, tab, nm, meta} = row;
+    if(slot !== nextSlot) railList.insertBefore(slot, nextSlot);
+    nextSlot = slot.nextElementSibling;
+
+    const job = doc.file ? doc : jobsByPath.get(docKey(doc));
+    const loading = !!(job || doc.indexRebuild);
+    const active = doc.id === activeDocId;
+    const problem = loading ? {} : fileProblem(doc);
+    const className = 'file-slot'
+      + (active ? ' active' : '')
+      + (loading ? ' loading' : '')
+      + (!loading && doc.unloaded === 'idle' ? ' released' : '')
+      + (job && job === selectedLoad ? ' requested' : '')
+      + (problem.error ? ' error' : problem.skipped ? ' warning' : '');
+    row.doc = doc;
+    row.job = job;
+    if(slot.className !== className) slot.className = className;
+    if(slot.dataset.id !== doc.id) slot.dataset.id = doc.id;
+    if(nm.textContent !== doc.name) nm.textContent = doc.name;
+    if(row.loading !== loading){
+      row.loading = loading;
+      if(loading) tab.setAttribute('aria-busy', 'true');
+      else tab.removeAttribute('aria-busy');
+    }
+    if(row.active !== active){
+      row.active = active;
+      tab.setAttribute('aria-current', String(active));
+    }
+    setRailFileDetails(doc, tab, meta, loading ? t('正在加载…') : railMeta(doc, problem), problem.error);
+  });
+
+  railAdd.inert = indexPreviewActive();
   syncPendingRail();
-  syncRailPreview();
+  railPreviewRange = '';
+  scheduleRailPreview();
+}
+
+let pendingRailPreview = false;
+function scheduleRailPreview(){
+  if(pendingRailPreview) return;
+  pendingRailPreview = true;
+  requestAnimationFrame(() => {
+    pendingRailPreview = false;
+    syncRailPreview();
+  });
 }
 
 function scheduleRailRefresh(){
@@ -1525,6 +1584,7 @@ function openPaths(paths, sessions, preferred = null){
 }
 
 function queueFiles(files, sessions, preferred){
+  if(cacheMaintenance) return cacheMaintenance.then(() => queueFiles(files, sessions, preferred));
   const batch = {};
   const jobs = files.map(file => {
     const key = file.path && filePathKey(file.path);
@@ -1624,6 +1684,7 @@ async function drainFileLoads(){
 function parseInBackground(payload, signal){
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./parser.worker.js', import.meta.url), { type: 'module' });
+    const arrays = {};
     const finish = (error, value) => {
       worker.terminate();
       signal.removeEventListener('abort', abort);
@@ -1632,7 +1693,15 @@ function parseInBackground(payload, signal){
     const abort = () => finish(new DOMException(t('已取消打开'), 'AbortError'));
     if(signal.aborted){ abort(); return; }
     signal.addEventListener('abort', abort, { once: true });
-    worker.onmessage = ({ data }) => finish(data.error ? new Error(data.error) : null, data);
+    worker.onmessage = ({ data }) => {
+      if(data.chunk){
+        (arrays[data.field] ||= []).push(...data.chunk);
+        worker.postMessage('continue');
+        return;
+      }
+      if(data.result) Object.assign(data.result, arrays);
+      finish(data.error ? new Error(data.error) : null, data);
+    };
     worker.onerror = event => finish(new Error(event.message || t('后台解析失败')));
     worker.postMessage({ ...payload, language: getLanguage() }, payload.bytes ? [payload.bytes] : []);
   });
@@ -1655,34 +1724,36 @@ async function loadFile(file, sessions, job = null){
   loadingProgress.removeAttribute('value');
   let indexedSource = null;
   let attached = false;
-  let lastPercent = -1;
   try{
     const metadata = file.path ? await statNativeFile(file.path) : file;
     if(controller.signal.aborted) return;
     let result, text, source = metadata;
     if(file.path && needsIndex(metadata.size, threshold)){
+      const estimate = new IndexTimeEstimate(metadata.size);
       loadingLabel.textContent = t('正在扫描文件 · ') + metadata.name;
       indexedSource = await openIndexedFile(metadata, {
         signal: controller.signal, wrap: settings.jsonlWrapArray !== false, strict: !!settings.strictJsonl,
         reuse: settings.indexRebuild === 'smart',
         verifyFirst: !settings.previewIndexVerification,
         verifying(){
-          lastPercent = -1;
+          estimate.reset();
           loadingProgress.removeAttribute('value');
           loadingLabel.textContent = msg`正在核验索引缓存 · ${metadata.name}`;
         },
         progress(bytes){
-          if(controller.signal.aborted || loadingStatus.hidden) return;
+          if(controller.signal.aborted) return;
+          const remaining = estimate.update(bytes);
+          if(loadingStatus.hidden) return;
           const percent = Math.min(100, Math.floor(bytes / Math.max(1, metadata.size) * 100));
-          if(percent === lastPercent) return;
-          lastPercent = percent;
+          let label;
           if(percent === 100){
             loadingProgress.removeAttribute('value');
-            loadingLabel.textContent = t('正在完成索引 · ') + metadata.name;
+            label = t('正在完成索引 · ') + metadata.name;
           }else{
-            loadingProgress.value = percent;
-            loadingLabel.textContent = msg`正在扫描文件 · ${percent}% · ${metadata.name}`;
+            if(loadingProgress.value !== percent) loadingProgress.value = percent;
+            label = withIndexTimeEstimate(msg`正在扫描文件 · ${percent}% · ${metadata.name}`, remaining);
           }
+          if(loadingLabel.textContent !== label) loadingLabel.textContent = label;
         }
       });
       result = { kind: indexedSource.info.kind }; text = '';
@@ -1854,6 +1925,13 @@ function indexPreviewActive(){
   return !!doc?.indexRebuild || waitingToDisplayIndex(doc);
 }
 
+function updateIndexPreviewLabel(doc){
+  const label = doc.indexRebuilding
+    ? withIndexTimeEstimate(msg`正在重建索引 · ${doc.name}`, doc.indexTimeRemaining)
+    : msg`正在核验索引缓存 · ${doc.name}`;
+  if(indexPreviewLabel.textContent !== label) indexPreviewLabel.textContent = label;
+}
+
 function syncIndexPreview(){
   const doc = activeDoc();
   const locked = indexPreviewActive();
@@ -1861,10 +1939,7 @@ function syncIndexPreview(){
   const hidden = !!doc?.indexRebuilding || waitingToDisplayIndex(doc);
   indexPreviewStatus.hidden = !preview;
   viewer.classList.toggle('index-content-hidden', hidden);
-  if(preview){
-    const label = doc.indexRebuilding ? msg`正在重建索引 · ${doc.name}` : msg`正在核验索引缓存 · ${doc.name}`;
-    if(indexPreviewLabel.textContent !== label) indexPreviewLabel.textContent = label;
-  }
+  if(preview) updateIndexPreviewLabel(doc);
   if(locked === !!readerToolbar.inert) return;
   readerToolbar.inert = locked;
   modalCopyBtn.disabled = locked;
@@ -1932,9 +2007,15 @@ async function rebuildChangedIndex(doc, source, controller){
   let replacement;
   try{
     const metadata = await statNativeFile(doc.path);
+    const estimate = new IndexTimeEstimate(metadata.size);
     replacement = await openIndexedFile(metadata, {
       signal:controller.signal, wrap:settings.jsonlWrapArray !== false,
-      strict:!!settings.strictJsonl, reuse:settings.indexRebuild === 'smart', verifyFirst:true
+      strict:!!settings.strictJsonl, reuse:settings.indexRebuild === 'smart', verifyFirst:true,
+      progress(bytes){
+        if(controller.signal.aborted || doc.indexRebuild !== controller) return;
+        doc.indexTimeRemaining = estimate.update(bytes);
+        if(doc === activeDoc()) updateIndexPreviewLabel(doc);
+      }
     });
     if(controller.signal.aborted || doc.source !== source || !docs.includes(doc)) return;
     if(doc === activeDoc()) snapshotDoc();
@@ -1953,6 +2034,7 @@ async function rebuildChangedIndex(doc, source, controller){
   }finally{
     replacement?.dispose();
     if(doc.indexRebuild === controller){
+      delete doc.indexTimeRemaining;
       delete doc.indexRebuild;
       delete doc.indexRebuilding;
       if(docs.includes(doc)){
@@ -3818,6 +3900,123 @@ settingsNavLayout?.addEventListener('change', updateSettingsNavOrientation);
 updateSettingsNavOrientation();
 let settingsPage = 0;
 let memoryStatsTimer;
+let nextResourceSample = 0;
+let resourceSamplePending = false;
+let cacheMaintenance = null;
+let pickingCacheFolder = false;
+let cacheMaintenanceChoice;
+const cacheDialog = document.getElementById('cacheMaintenanceDialog');
+const cacheConfirm = document.getElementById('cacheMaintenanceConfirm');
+const cacheCancel = document.getElementById('cacheMaintenanceCancel');
+const cacheMessage = document.getElementById('cacheMaintenanceMessage');
+const cleanCacheButton = document.getElementById('cleanIndexCache');
+const moveCacheButton = document.getElementById('moveIndexCache');
+
+function cacheCanMaintain(){
+  return !cacheMaintenance && !pickingCacheFolder && !fileLoads.length && !docs.some(doc => doc.indexRebuild);
+}
+
+function promptCacheMaintenance(choice){
+  if(!cacheCanMaintain()) return;
+  cacheMaintenanceChoice = choice;
+  const moving = choice.action === 'move';
+  document.getElementById('cacheMaintenanceTitle').textContent = moving ? t('迁移索引缓存') : t('清理索引缓存');
+  document.getElementById('cacheMaintenanceTarget').textContent = moving
+    ? msg`将在所选目录下创建 JSON Atlas Indexes：${choice.destination}` : '';
+  cacheMessage.textContent = moving
+    ? t('迁移期间应用暂不可用。复制完整后将切换到新目录，并清理原有索引。')
+    : t('将清除不在文件列表中的磁盘索引。原文件将保留。');
+  cacheConfirm.textContent = moving ? t('开始迁移') : t('清理缓存');
+  cacheCancel.hidden = cacheConfirm.hidden = false;
+  cacheDialog.showModal();
+}
+
+cleanCacheButton.addEventListener('click', () => promptCacheMaintenance({action:'clean'}));
+moveCacheButton.addEventListener('click', async () => {
+  if(!cacheCanMaintain()) return;
+  pickingCacheFolder = true;
+  refreshMemoryStats();
+  let destination;
+  try{
+    destination = await selectIndexCacheParent();
+  }catch(error){
+    showToast(t('无法选择缓存目录：') + error.message);
+  }finally{
+    pickingCacheFolder = false;
+    refreshMemoryStats();
+  }
+  if(destination) promptCacheMaintenance({action:'move', destination});
+});
+cacheCancel.addEventListener('click', () => cacheDialog.close());
+cacheDialog.addEventListener('cancel', event => {
+  if(cacheMaintenance) event.preventDefault();
+});
+cacheConfirm.addEventListener('click', async () => {
+  if(!cacheCanMaintain()){
+    cacheDialog.close();
+    showToast(t('请等待当前文件加载和索引核验完成。'));
+    return;
+  }
+  const {action, destination} = cacheMaintenanceChoice;
+  let resume;
+  cacheMaintenance = new Promise(resolve => { resume = resolve; });
+  cacheCancel.hidden = cacheConfirm.hidden = true;
+  cacheMessage.textContent = action === 'move'
+    ? t('正在迁移索引缓存，应用暂不可用…')
+    : t('正在清理索引缓存…');
+  let reopen;
+  try{
+    await indexVerification;
+    if(action === 'move'){
+      const doc = activeDoc();
+      if(doc?.source?.indexed){
+        snapshotDoc();
+        reopen = doc;
+      }
+      await Promise.all(docs.filter(doc => doc.source?.indexed).map(releaseDocument));
+    }
+    const result = await maintainIndexCache(action, docs.map(doc => doc.path).filter(Boolean), destination);
+    if(action === 'move'){
+      document.getElementById('indexCacheDirectory').textContent = msg`缓存目录：${result.path}`;
+      showToast(result.remaining
+        ? msg`已切换到新目录，旧目录还有 ${result.remaining} 个索引文件未能删除`
+        : t('索引缓存迁移完成'));
+    }else showToast(msg`已清理 ${result.removed} 个索引缓存文件`);
+  }catch(error){
+    showToast(t('缓存操作失败：') + error.message);
+  }finally{
+    cacheMaintenance = null;
+    resume();
+    cacheDialog.close();
+    nextResourceSample = 0;
+    if(reopen) activateDoc(reopen.id);
+    renderRail();
+  }
+});
+
+function resourceSize(bytes){
+  return Number.isFinite(bytes) ? formatBytes(bytes) : t('暂不可用');
+}
+
+async function refreshNativeResourceStats(){
+  if(resourceSamplePending || Date.now() < nextResourceSample) return;
+  resourceSamplePending = true;
+  try{
+    const usage = await readResourceUsage().catch(() => ({}));
+    if(settingsPage !== 6 || !settingsMask.classList.contains('open')) return;
+    const heap = globalThis.performance?.memory?.usedJSHeapSize;
+    const memory = msg`桌面进程驻留内存 ${resourceSize(usage.nativeResidentBytes)}`;
+    document.getElementById('indexDiskResourceStatus').textContent =
+      msg`索引磁盘缓存 ${resourceSize(usage.indexCacheBytes)}`;
+    document.getElementById('indexCacheDirectory').textContent =
+      msg`缓存目录：${usage.indexDirectory || t('暂不可用')}`;
+    document.getElementById('nativeMemoryResourceStatus').textContent =
+      Number.isFinite(heap) ? msg`${memory} · 界面 JavaScript 堆约 ${formatBytes(heap)}` : memory;
+  }finally{
+    resourceSamplePending = false;
+    nextResourceSample = Date.now() + 3000;
+  }
+}
 
 function refreshMemoryStats(){
   clearTimeout(memoryStatsTimer);
@@ -3827,9 +4026,22 @@ function refreshMemoryStats(){
   const deferred = docs.length - resident - released;
   const indexed = docs.filter(doc => doc.source?.indexed).length;
   const cache = sharedPageCache.stats;
-  const queue = fileLoads.length ? msg` · 读取队列 ${fileLoads.length} 个` : '';
+  const pending = fileLoads.length - Number(!!runningLoad && fileLoads.includes(runningLoad));
+  const queue = pending ? msg` · 排队 ${pending} 个` : '';
+  const loading = runningLoad?.file;
+  const reading = loading ? msg` · 正在读取 ${loading.name || loading.path?.split(/[\\/]/).pop() || t('未知文件')}` : '';
   document.getElementById('residentFileStatus').textContent =
-    msg`已载入 ${resident} 个 · 待载入 ${deferred} 个 · 已释放 ${released} 个${queue}`;
+    msg`已载入 ${resident} 个 · 待载入 ${deferred} 个 · 已释放 ${released} 个${queue}` + reading;
+  const doc = activeDoc();
+  const fileInfo = doc ? msg`${doc.name} · 原文件 ${resourceSize(doc.size)}` : t('暂无正在阅读的文件');
+  const mode = doc?.source?.indexed
+    ? msg` · 磁盘索引 ${resourceSize(doc.source.info.indexBytes)}`
+    : doc && !doc.unloaded && !doc.indexLoadError ? t(' · 内存解析') : '';
+  document.getElementById('activeFileResourceStatus').textContent = fileInfo + mode;
+  document.getElementById('nativeResourceRow').hidden = !desktop;
+  if(desktop && !cacheMaintenance) refreshNativeResourceStats();
+  cleanCacheButton.disabled = moveCacheButton.disabled = !cacheCanMaintain();
+  document.getElementById('indexCacheWaitHint').hidden = !fileLoads.length && !docs.some(doc => doc.indexRebuild);
   document.getElementById('indexCacheStatus').textContent =
     msg`索引文件 ${indexed} 个 · ${cache.entries ? msg`已缓存 ${cache.entries} 页（约 ${formatBytes(cache.bytes)}）` : t('暂无缓存页')} · 预算 ${formatBytes(cache.budget)}`
     + (indexed && !cache.entries ? t('。展开节点时按需读取子页。') : '');
@@ -5134,7 +5346,7 @@ async function prepareDesktopExit(){
     preparingExit = false;
   }
 }
-if(desktop) guardEditedClose(() => docs.some(d => d.dirty || d.saving), prepareDesktopExit, saveSession).catch(console.error);
+if(desktop) guardEditedClose(() => docs.some(d => d.dirty || d.saving), prepareDesktopExit, saveSession, () => !!cacheMaintenance).catch(console.error);
 
 /* ---------- 「更多」菜单 ---------- */
 const moreBtn = document.getElementById('moreBtn');
@@ -5558,6 +5770,7 @@ function handleVimTreeKey(event){
 viewport.addEventListener('blur', () => { vimPrefix = null; });
 document.addEventListener('pointerdown', () => { vimPrefix = null; });
 document.addEventListener('keydown', e => {
+  if(cacheDialog.open) return;
   if(['valueEditDialog','designTopicDialog','discardEditDialog','deleteTopicDialog','saveConflictDialog'].some(id => document.getElementById(id).open)) return;
   if(modelExportDialog.open || languageRestartDialog.open || canvasRulesDialog.open || document.getElementById('aboutDialog').open || document.getElementById('updateDialog').open) return;
   if(e.isComposing || e.getModifierState?.('AltGraph')) { vimPrefix = null; return; }
@@ -6330,6 +6543,7 @@ if(previewHost){
 }
 
 function runMenuAction(action){
+  if(cacheMaintenance || cacheDialog.open) return;
   if(indexPreviewActive() && action !== 'close') return;
   if(['valueEditDialog','designTopicDialog','discardEditDialog','deleteTopicDialog','saveConflictDialog'].some(id => document.getElementById(id).open)) return;
   if(['aboutDialog','updateDialog'].some(id => document.getElementById(id).open)

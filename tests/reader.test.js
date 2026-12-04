@@ -8,7 +8,7 @@ const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.
 import { MAX_FILE_BYTES, MAX_RENDERED_CHILDREN, PAGE_SIZE, searchData, parseDocument, encodeDataPath, normalizeDataPath, isHiddenDataPath } from '../src/data.js';
 import { MemoryDataSource } from '../src/data-source.js';
 import { sharedPageCache } from '../src/page-cache.js';
-import { normalizeThreshold, needsIndex, IndexedDataSource } from '../src/large-files.js';
+import { normalizeThreshold, needsIndex, IndexedDataSource, IndexTimeEstimate } from '../src/large-files.js';
 import { ViewportWindow } from '../src/viewport-window.js';
 import { NodeBudget } from '../src/node-budget.js';
 import { compileSearch } from '../src/search-pattern.js';
@@ -40,8 +40,19 @@ class Element {
     }
   };
   get firstElementChild() { return this.children[0] || null; }
+  get nextElementSibling() {
+    const siblings = this.parentElement?.children;
+    return siblings?.[siblings.indexOf(this) + 1] || null;
+  }
   set innerHTML(value) { this.replaceChildren(); this.textContent = value; }
   appendChild(child) { if(child.parentElement) child.remove(); this.children.push(child); child.parentElement = this; return child; }
+  insertBefore(child, reference) {
+    if(!reference) return this.appendChild(child);
+    if(child.parentElement) child.remove();
+    this.children.splice(this.children.indexOf(reference), 0, child);
+    child.parentElement = this;
+    return child;
+  }
   append(...children) { children.forEach(child => this.appendChild(child)); }
   replaceChildren(...children) { this.children.forEach(child => { child.parentElement = null; }); this.children = []; this.append(...children); }
   addEventListener(name, handler, capture = false) {
@@ -58,6 +69,7 @@ class Element {
     });
   }
   setAttribute() {}
+  getAttribute() { return null; }
   removeAttribute() {}
   close() { this.open = false; }
   showModal() { this.open = true; }
@@ -121,7 +133,8 @@ function reader(storage = new Map(), native = {}) {
     requestAnimationFrame: callback => frames.push(callback),
     setTimeout: (callback, delay) => delay === 0 ? setTimeout(callback, 0) : 1, clearTimeout() {},
     desktop: false, connectDesktop: async () => {}, updateWindowTitle() {}, updateWindowTheme() {},
-    MAX_FILE_BYTES, MAX_RENDERED_CHILDREN, PAGE_SIZE, searchData, parseDocument, MemoryDataSource, sharedPageCache, normalizeThreshold, needsIndex, AbortController, ViewportWindow, NodeBudget,
+    readResourceUsage: async () => ({}),
+    MAX_FILE_BYTES, MAX_RENDERED_CHILDREN, PAGE_SIZE, searchData, parseDocument, MemoryDataSource, sharedPageCache, normalizeThreshold, needsIndex, IndexTimeEstimate, AbortController, ViewportWindow, NodeBudget,
     valueAt, replaceValue, editObjectTopic, parseEdit, serializeDocument, ideModel, renderIde, normalizeViewMode, parseIdeText, formatIdeText, ideTextLines, ideProjection, ideRawOffset, ideProjectedEdit, normalizeTheme, watchTheme,
     encodePath: encodeDataPath, normalizePath: normalizeDataPath, isHiddenDataPath, compileSearch,
     console, Blob, File, manifest, isMacPlatform, shortcutLabel, shortcutAction, shortcutAlternativeLabel, installTooltips, generateModel, highlightModelCode, ...native
@@ -839,6 +852,88 @@ test('index cache status distinguishes open indexed files from cached pages', as
   }
 });
 
+test('desktop resource status separates the source, index cache and process memory sizes', async () => {
+  const mib = 1024 ** 2;
+  let requests = 0;
+  const {api,elements,keyListeners} = reader(new Map(), {
+    desktop:true,
+    updateDocumentMenu(){},
+    guardEditedClose:async()=>{},
+    readResourceUsage:async()=>{
+      requests++;
+      return {nativeResidentBytes:80 * mib, indexCacheBytes:900 * mib};
+    }
+  });
+  const doc = api.buildDoc('[]','large.json',10240 * mib);
+  doc.source = new IndexedDataSource(async () => true, 'resource-test', {
+    kind:'json', root:{type:'array',path:[],childCount:0}, indexBytes:700 * mib
+  });
+  api.add(doc);
+  api.activateDoc(doc.id);
+  assert.equal(requests, 0);
+  keyListeners.get('keydown')({key:'s',ctrlKey:true,altKey:true,preventDefault(){}});
+  elements.get('settingsNav6').click();
+  elements.get('settingsNav6').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests, 1);
+  assert.equal(elements.get('activeFileResourceStatus').textContent, 'large.json · 原文件 10.00 GB · 磁盘索引 700.00 MB');
+  assert.equal(elements.get('indexDiskResourceStatus').textContent, '索引磁盘缓存 900.00 MB');
+  assert.match(elements.get('nativeMemoryResourceStatus').textContent, /桌面进程驻留内存 80\.00 MB/);
+});
+
+test('index cache maintenance protects listed paths and publishes the new location only after migration', async () => {
+  const calls = [];
+  let completeMove;
+  const moving = new Promise(resolve => { completeMove = resolve; });
+  const {api,elements,keyListeners} = reader(new Map(), {
+    desktop:true,
+    updateDocumentMenu(){},
+    guardEditedClose:async()=>{},
+    selectIndexCacheParent:async()=> 'E:/cache',
+    maintainIndexCache:async(action, paths, destination)=>{
+      calls.push([action, Array.from(paths), destination]);
+      return action === 'move' ? moving : {removed:3};
+    },
+    readResourceUsage:async()=>({indexDirectory:calls.some(call => call[0] === 'move')
+      ? 'E:/cache/JSON Atlas Indexes' : 'D:/indexes'})
+  });
+  const current = api.buildDoc('{}','open.json',2);
+  const deferred = api.buildDoc('{}','deferred.json',2);
+  current.path = 'D:/open.json';
+  deferred.path = 'D:/deferred.json';
+  deferred.unloaded = 'restore';
+  api.add(current);
+  api.add(deferred);
+  api.activateDoc(current.id);
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  keyListeners.get('keydown')({key:'s',ctrlKey:true,altKey:true,preventDefault(){}});
+  elements.get('settingsNav6').click();
+  await turn();
+  const dialog = elements.get('cacheMaintenanceDialog');
+  elements.get('cleanIndexCache').click();
+  assert.equal(dialog.open, true);
+  assert.equal(calls.length, 0);
+  elements.get('cacheMaintenanceConfirm').click();
+  await turn();
+  assert.deepEqual(calls[0], ['clean', ['D:/open.json','D:/deferred.json'], undefined]);
+  assert.equal(dialog.open, false);
+
+  elements.get('moveIndexCache').click();
+  await turn();
+  elements.get('cacheMaintenanceConfirm').click();
+  await turn();
+  assert.deepEqual(calls[1], ['move', ['D:/open.json','D:/deferred.json'], 'E:/cache']);
+  assert.equal(dialog.open, true);
+  assert.match(elements.get('cacheMaintenanceMessage').textContent, /应用暂不可用/);
+  assert.equal(elements.get('cacheMaintenanceCancel').hidden, true);
+  assert.match(elements.get('indexCacheDirectory').textContent, /D:\/indexes/);
+  completeMove({path:'E:/cache/JSON Atlas Indexes', remaining:0});
+  await turn();
+  assert.equal(dialog.open, false);
+  assert.match(elements.get('indexCacheDirectory').textContent, /E:\/cache\/JSON Atlas Indexes/);
+  assert.equal(api.state().doc, current);
+});
+
 test('resident limit releases least recently read tabs and allows protected files over the limit', () => {
   const {api,elements,keyListeners,storage} = reader();
   const [old,recent,dirty,current] = ['old','recent','dirty','current']
@@ -994,6 +1089,9 @@ test('new and selected files preempt restoration without losing pending files or
   await tick();
   assert.deepEqual(opened, [paths[1]]);
   assert.equal(loading().length, 3);
+  const scrollport = rail.querySelectorAll('.rail-list')[0];
+  scrollport.scrollTop = 40;
+  const firstRow = loading()[0];
   assert.equal(elements.get('viewer').classList.contains('pending-files'), true);
   const latest = 'D:/new.json';
   const next = api.openPaths([latest]);
@@ -1026,6 +1124,9 @@ test('new and selected files preempt restoration without losing pending files or
     await tick();
   }
   assert.equal(loading().length, 0);
+  assert.equal(rail.querySelectorAll('.rail-list')[0], scrollport);
+  assert.equal(scrollport.scrollTop, 40);
+  assert.equal(scrollport.firstElementChild, firstRow);
   assert.equal(api.state().doc.path, paths[2]);
   assert.deepEqual(Array.from(api.allDocs(), doc => doc.path), [...paths, latest]);
 });
@@ -1924,6 +2025,43 @@ test('native opening chooses disk indexing above threshold and keeps that source
   assert(nodeKeys(elements.get('tree')).includes('value'));
   assert.equal(elements.get('loadingStatus').hidden, true);
   api.closeDoc(doc.id); assert.equal(calls.at(-1), 'close');
+});
+
+test('native loading shows the ETA during a slow scan and clears it while finishing', async () => {
+  let now = 0;
+  let options, complete;
+  const opened = new Promise(resolve => { complete = resolve; });
+  const size = 80 * 1024 ** 2;
+  const { api, elements } = reader(new Map(), {
+    IndexTimeEstimate: class extends IndexTimeEstimate {
+      update(bytes) { return super.update(bytes, now); }
+    },
+    statNativeFile: async path => ({ path, name:'large.json', size }),
+    openIndexedFile: async (_, callbacks) => { options = callbacks; return opened; }
+  });
+  const pending = api.loadFile({ path:'D:/large.json' });
+  await new Promise(resolve => setImmediate(resolve));
+  const label = elements.get('loadingLabel');
+  options.verifying();
+  assert.match(label.textContent, /正在核验索引缓存/);
+  options.progress(0);
+  for(let second = 1; second < 4; second++){
+    now = second * 1000;
+    options.progress(size * second / 20);
+    assert.doesNotMatch(label.textContent, /预计剩余/);
+  }
+  now = 4000;
+  options.progress(size / 5);
+  assert.match(label.textContent, /预计剩余 16 秒/);
+  now = 5000;
+  options.progress(size / 4);
+  assert.match(label.textContent, /预计剩余 15 秒/);
+  options.progress(size);
+  assert.match(label.textContent, /^正在完成索引/);
+  const root = new MemoryDataSource(42).getRoot();
+  complete(new IndexedDataSource(async () => true, 'eta-test', { root, kind:'json' }));
+  await pending;
+  assert.equal(elements.get('loadingStatus').hidden, true);
 });
 
 test('cached index verification keeps a browsable preview locked until the hash matches', async () => {

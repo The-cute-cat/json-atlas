@@ -1,7 +1,47 @@
 use crate::native_error::NativeError;
-use std::{ffi::OsString, fs::File, io::Read, path::Path};
+use std::{
+    ffi::OsString,
+    fs::File,
+    io::{BufRead, BufReader, Read},
+    path::Path,
+};
 
 pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
+pub(crate) const DOCUMENT_PREFIX_BYTES: usize = 4096;
+
+pub(crate) fn check_document_prefix(bytes: &[u8]) -> Result<(), NativeError> {
+    if bytes.starts_with(b"\xff\xfe") || bytes.starts_with(b"\xfe\xff") {
+        return Err(NativeError::localized(
+            "The file uses UTF-16. Convert it to UTF-8 before opening it.",
+            "文件使用 UTF-16 编码，请转换为 UTF-8 后打开",
+        ));
+    }
+    let signatures: &[&[u8]] = &[
+        b"\xff\xd8\xff",
+        b"\x89PNG",
+        b"PK\x03\x04",
+        b"PK\x05\x06",
+        b"%PDF-",
+    ];
+    if bytes.contains(&0)
+        || signatures
+            .iter()
+            .any(|signature| bytes.starts_with(signature))
+    {
+        return Err(NativeError::localized(
+            "The file appears to contain binary data and cannot be opened as JSON or JSONL.",
+            "文件内容疑似二进制数据，无法作为 JSON 或 JSONL 打开",
+        ));
+    }
+    // A code point may straddle the end of the prefix. Only reject a definite error.
+    if std::str::from_utf8(bytes).is_err_and(|error| error.error_len().is_some()) {
+        return Err(NativeError::localized(
+            "The file is not valid UTF-8",
+            "文件不是有效 UTF-8",
+        ));
+    }
+    Ok(())
+}
 
 pub fn save_document(path: &str, text: &str, expected: &str) -> Result<(), NativeError> {
     if expected.len() as u64 > MAX_FILE_BYTES {
@@ -378,6 +418,8 @@ pub fn read_document(path: &str, max_bytes: u64) -> Result<Vec<u8>, NativeError>
         ));
     }
     let file = File::open(&path).map_err(NativeError::file_io)?;
+    let mut file = BufReader::with_capacity(DOCUMENT_PREFIX_BYTES, file);
+    check_document_prefix(file.fill_buf().map_err(NativeError::file_io)?)?;
     // Bound the read even if another process grows the file after metadata().
     let mut bytes = Vec::new();
     file.take(max_bytes + 1)

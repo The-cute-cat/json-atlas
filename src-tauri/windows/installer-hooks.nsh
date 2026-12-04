@@ -24,6 +24,24 @@
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'
 !macroend
 
+; Run before the app binary is removed, with the same running-app check as Tauri.
+!macro NSIS_HOOK_PREUNINSTALL
+  ${If} $UpdateMode <> 1
+    !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+    DetailPrint "Cleaning JSON Atlas index caches..."
+    ClearErrors
+    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --msi-cleanup cache-only' $0
+    ${If} ${Errors}
+    ${OrIf} $0 <> 0
+      ${IfNot} ${Silent}
+        MessageBox MB_OK|MB_ICONEXCLAMATION "无法清理 JSON Atlas 索引缓存。请确认缓存磁盘可访问，然后重试卸载。"
+      ${EndIf}
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 ; The standard uninstaller removes the ProgID before this hook runs.
 ; Invalidate Explorer's association/icon cache after all registrations are gone.
 ; Windows UserChoice is user-managed and must not be overwritten here.

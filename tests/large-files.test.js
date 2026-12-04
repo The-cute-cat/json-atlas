@@ -1,11 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeThreshold, needsIndex, IndexedDataSource } from '../src/large-files.js';
+import { normalizeThreshold, needsIndex, IndexedDataSource, IndexTimeEstimate } from '../src/large-files.js';
 import { MemoryDataSource } from '../src/data-source.js';
 import { PageCache } from '../src/page-cache.js';
 import { setLanguage } from '../src/i18n.js';
 
 test.before(() => setLanguage('zh-CN'));
+
+test('index ETA appears only above ten seconds and resets when a scan restarts', () => {
+  const estimate = new IndexTimeEstimate(1000);
+  for (let second = 0; second <= 4; second++) {
+    assert.equal(estimate.update(second * 100, second * 1000), null);
+  }
+  estimate.reset();
+  for (let second = 0; second < 4; second++) {
+    assert.equal(estimate.update(second * 50, second * 1000), null);
+  }
+  assert.equal(estimate.update(200, 4000), 16);
+  assert.equal(estimate.update(20, 6000), null);
+  assert.equal(estimate.update(60, 7000), null);
+  assert.equal(estimate.update(1000, 8000), null);
+  assert.equal(estimate.update(20, 9000), null);
+});
+
+test('a fast start and a brief slowdown do not produce misleading estimates', () => {
+  const mib = 1024 ** 2;
+  const estimate = new IndexTimeEstimate(10240 * mib);
+  const progress = (scanned, seconds) => estimate.update(scanned * mib, seconds * 1000);
+  assert.equal(progress(0, 0), null);
+  assert.equal(progress(950, 1), null);
+  assert.equal(progress(1130, 2), null);
+  assert.equal(progress(1310, 3), null);
+  assert.equal(progress(1490, 4), 49);
+  assert.equal(progress(1510, 5), 49);
+  assert.equal(progress(1690, 6), 48);
+  // A sustained throughput drop still changes the estimate.
+  assert.equal(progress(1810, 7), 71);
+  assert.equal(progress(1930, 8), 70);
+});
 
 function nativeFixture() {
   const calls = [], pending = [];

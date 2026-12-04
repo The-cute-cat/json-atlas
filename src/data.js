@@ -34,6 +34,9 @@ export function parseDocument(text, name) {
     catch (error) {
       const result = parseJsonl(text);
       if (!result.records.length) return { kind, error: t('JSON 解析失败：\n') + error.message };
+      if (/\.json$/i.test(name) && result.bad.length) {
+        return { kind, error: t('此文件既不是完整的 JSON，也不是每行均有效的 JSONL。若需要跳过坏行，请确认内容后使用 .jsonl 后缀打开。') };
+      }
       return { kind: 'jsonl', ...result };
     }
   }

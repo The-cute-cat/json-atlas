@@ -999,9 +999,9 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 .root-node>.node-main .icon-chip:hover{background:#48484c;color:#fff}
 .root-node>.node-main .node-card.json-expanded .json-badge{background:var(--bg);color:#1d1d1f}
 .root-node>.node-main .node-card{
-  background:#1d1d1f;
+  background:var(--root-card-bg,#1d1d1f);
   color:#fff;
-  border-color:#1d1d1f;
+  border-color:var(--root-card-border,#1d1d1f);
   box-shadow:0 6px 18px rgba(0,0,0,.13);
 }
 .root-node>.node-main .badge{
@@ -2010,6 +2010,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 :root[data-theme="dark"]{
   color-scheme:dark;
   --bg:#1c1c1e;--surface:#202023;--panel:rgba(38,38,42,.96);--card:#262629;
+  --root-card-bg:#30343c;--root-card-border:#717b8b;
   --control:#343438;--hover:#414146;--text:#f2f2f7;--muted:#aeaeb8;--line:#48484f;
   --branch-line-shadow:rgba(0,0,0,.24);
   --accent:#409cff;--accent-soft:#183b60;--danger:#ff6961;
@@ -2090,6 +2091,8 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 #settingsMask .settings-row{padding:14px 0;gap:18px;border-color:var(--line)}
 #settingsMask .s-label{font-size:14px}
 #settingsMask .s-hint{font-size:12px;line-height:1.7;margin-top:5px}
+#settingsMask .resource-value{color:var(--text);font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#settingsMask .index-cache-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 #settingsMask .modal-foot{padding:12px 26px;border-top:1px solid var(--line)}
 #optDesignLimit{width:5rem;flex-shrink:0;padding:6px 8px;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:7px;font:inherit}
 .settings-reference{border-bottom:1px solid var(--line)}

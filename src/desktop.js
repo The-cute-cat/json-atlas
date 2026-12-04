@@ -37,15 +37,20 @@ function invokeDocument(command, args) {
   });
 }
 export const readNativeFile = (path, maxBytes) => invokeDocument('read_document', { path, maxBytes });
+export const readResourceUsage = () => invokeDocument('resource_usage');
+export const selectIndexCacheParent = () => invokeDocument('select_index_cache_parent');
+export const maintainIndexCache = (action, paths = [], destination = null) =>
+  invokeDocument('maintain_index_cache', { action, paths, destination });
 export const selectNativeFiles = () => invokeDocument('select_documents');
 export const restartApplication = () => invoke('restart_application');
 export const openReleasePage = () => invoke('open_release_page');
 export const saveDocumentCopy = (name, text, originalPath, protectedPaths = [], codeExtension) =>
   invokeDocument('save_document_copy', { name, text, originalPath, protectedPaths, codeExtension });
 export const saveNativeDocument = (path, text, expectedText) => invokeDocument('save_document', { path, text, expectedText });
-export async function guardEditedClose(hasChanges, prepareClose, saveSession) {
+export async function guardEditedClose(hasChanges, prepareClose, saveSession, closeBlocked = () => false) {
   const window = getCurrentWebviewWindow();
   await window.onCloseRequested(async event => {
+    if(closeBlocked()){ event.preventDefault(); return; }
     saveSession();
     if (!hasChanges()) return;
     event.preventDefault();

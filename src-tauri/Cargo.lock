@@ -1842,6 +1842,7 @@ name = "json-atlas"
 version = "0.5.0"
 dependencies = [
  "indexmap 1.9.3",
+ "libc",
  "memchr",
  "regex-automata",
  "serde",

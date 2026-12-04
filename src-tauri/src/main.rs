@@ -1,19 +1,109 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod cache_directory;
 mod documents;
 mod indexed;
 mod installer_cleanup;
 mod menu_theme;
 mod native_error;
+mod resource_usage;
 mod window;
 
 use native_error::NativeError;
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 
+#[derive(Default)]
+struct CacheGate(tauri::async_runtime::RwLock<()>);
+
+fn cache_paths(
+    app: &tauri::AppHandle,
+) -> Result<(std::path::PathBuf, std::path::PathBuf), NativeError> {
+    let config = app
+        .path()
+        .app_config_dir()
+        .map_err(NativeError::from_display)?
+        .join(cache_directory::CONFIG_NAME);
+    let default = app
+        .path()
+        .app_cache_dir()
+        .map_err(NativeError::from_display)?
+        .join("indexes");
+    Ok((config, default))
+}
+
+#[tauri::command]
+async fn resource_usage(
+    app: tauri::AppHandle,
+    gate: tauri::State<'_, CacheGate>,
+) -> Result<resource_usage::ResourceUsage, NativeError> {
+    let _guard = gate.0.read().await;
+    let (config, default) = cache_paths(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        cache_directory::location(&config, &default).map(|dir| resource_usage::snapshot(&dir))
+    })
+    .await
+    .map_err(NativeError::from_display)?
+}
+
+#[tauri::command]
+async fn maintain_index_cache(
+    app: tauri::AppHandle,
+    gate: tauri::State<'_, CacheGate>,
+    state: tauri::State<'_, indexed::IndexState>,
+    action: String,
+    paths: Vec<String>,
+    destination: Option<String>,
+) -> Result<serde_json::Value, NativeError> {
+    let _guard = gate.0.write().await;
+    let (config, default) = cache_paths(&app)?;
+    let active = state.open_index_paths()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = cache_directory::location(&config, &default)?;
+        match action.as_str() {
+            "clean" => {
+                let mut listed = paths;
+                listed.extend(active.iter().map(|(path, _)| path.to_string_lossy().into_owned()));
+                let indexes: Vec<_> = active.into_iter().map(|(_, path)| path).collect();
+                let removed = cache_directory::clean(&dir, &listed, &indexes)?;
+                Ok(serde_json::json!({"removed":removed}))
+            }
+            "move" if active.is_empty() => {
+                let destination = destination.ok_or_else(|| NativeError::localized("No destination selected", "未选择目标目录"))?;
+                let (target, remaining) = cache_directory::migrate(&dir, &destination, &config)?;
+                Ok(serde_json::json!({"path":documents::display_path(&target),"remaining":remaining}))
+            }
+            _ => Err(NativeError::localized("The index cache is in use", "索引缓存正在使用")),
+        }
+    }).await.map_err(NativeError::from_display)?
+}
+
+#[tauri::command]
+async fn select_index_cache_parent(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Option<String>, NativeError> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_parent(&window)
+            .blocking_pick_folder()
+            .map(|path| {
+                path.into_path()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .map_err(NativeError::from_display)
+            })
+            .transpose()
+    })
+    .await
+    .map_err(NativeError::from_display)?
+}
+
 #[tauri::command]
 async fn indexed_document(
     app: tauri::AppHandle,
+    gate: tauri::State<'_, CacheGate>,
     state: tauri::State<'_, indexed::IndexState>,
     op: String,
     id: String,
@@ -42,6 +132,7 @@ async fn indexed_document(
             .await
             .map_err(|e| e.to_string())?;
     }
+    let _guard = gate.0.read().await;
     if op == "cancel" || op == "close" {
         let mut jobs = state.jobs.lock().map_err(|e| e.to_string())?;
         if let Some(cancel) = jobs.remove(&id) {
@@ -82,11 +173,7 @@ async fn indexed_document(
     if op == "open" {
         let path =
             path.ok_or_else(|| NativeError::localized("Missing file path", "缺少文件路径"))?;
-        let dir = app
-            .path()
-            .app_cache_dir()
-            .map_err(|e| e.to_string())?
-            .join("indexes");
+        let (config, default) = cache_paths(&app)?;
         let cancel = Arc::new(AtomicBool::new(false));
         {
             let mut jobs = state.jobs.lock().map_err(|e| e.to_string())?;
@@ -117,6 +204,7 @@ async fn indexed_document(
                 time::{Duration, Instant},
             };
             indexed::stat(&path)?;
+            let dir = cache_directory::location(&config, &default)?;
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -426,6 +514,7 @@ fn main() {
     let initial = documents::argument_paths(std::env::args_os().skip(1), &cwd);
     let builder = tauri::Builder::default()
         .manage(OpenRequests(Mutex::new(initial)))
+        .manage(CacheGate::default())
         .manage(indexed::IndexState::default());
     // Finder delivers open events to the running application through Launch Services.
     #[cfg(not(target_os = "macos"))]
@@ -443,6 +532,9 @@ fn main() {
             take_open_requests,
             read_document,
             indexed_document,
+            resource_usage,
+            maintain_index_cache,
+            select_index_cache_parent,
             select_documents,
             save_document_copy,
             save_document,

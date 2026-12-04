@@ -23,6 +23,40 @@ test('JSONL preserves error line numbers and strict-mode comment evidence', () =
   assert(parseDocument('', 'empty.jsonl').error);
 });
 
+test('JSON does not silently import individual valid lines from mixed content', () => {
+  for (const text of ['# Markdown heading\n42', 'name\n42\n43', '---\ntrue', 'ok\n{"a":1}']) {
+    const json = parseDocument(text, 'renamed.JSON');
+    assert.equal(json.kind, 'json');
+    assert.match(json.error, /JSONL/);
+    const jsonl = parseDocument(text, 'records.jsonl');
+    assert.equal(jsonl.error, null);
+    assert.equal(jsonl.bad.length, 1);
+  }
+});
+
+test('file worker rejects disguised binary files and malformed UTF-8', async () => {
+  let response;
+  globalThis.self = { postMessage: value => { response = value; } };
+  try {
+    await import('../src/parser.worker.js');
+    const load = async content => {
+      const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : Uint8Array.from(content);
+      await self.onmessage({ data: {
+        language:'en', name:'renamed.jsonl', size:bytes.length, bytes:bytes.buffer
+      } });
+      return response;
+    };
+    assert.match((await load('%PDF-1.7\n42')).error, /binary/);
+    assert.match((await load([0xff, 0xd8, 0xff])).error, /binary/);
+    assert.match((await load([0, 0, 0, 24, 102, 116, 121, 112])).error, /binary/);
+    assert.match((await load([0xff, 0xfe, 0x31, 0])).error, /UTF-16/);
+    assert.match((await load([34, 0xff, 34])).error, /not valid UTF-8/);
+    assert.deepEqual((await load('\uFEFF{"value":"\\u0000"}\n42')).result.records, [{value:'\0'}, 42]);
+  } finally {
+    delete globalThis.self;
+  }
+});
+
 test('TXT uses the whole JSON document before falling back to JSONL', () => {
   for (const text of ['{"a":1}', '[1,2]', 'false', '{\n"a":1\n}']) {
     const result = parseDocument(text, 'data.txt');
