@@ -307,6 +307,35 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   min-width:max-content;
   padding-right:120px;
 }
+.canvas-direction-hints{
+  --direction-depth:clamp(28px,8vmin,96px);
+  --direction-color:color-mix(in srgb,var(--accent) 30%,transparent);
+  position:absolute;inset:0;pointer-events:none;z-index:2;
+  animation:canvas-direction-pulse 2s ease-in-out infinite;
+}
+.canvas-direction-hints[hidden]{display:none}
+.canvas-direction-hints [data-side]{position:absolute}
+.canvas-direction-hints [data-side="top"],.canvas-direction-hints [data-side="bottom"]{
+  left:var(--fog-start);width:var(--fog-length);height:var(--direction-depth);
+  mask-image:linear-gradient(to right,transparent,black min(8px,24%),black max(calc(100% - 8px),76%),transparent);
+}
+.canvas-direction-hints [data-side="left"],.canvas-direction-hints [data-side="right"]{
+  top:var(--fog-start);height:var(--fog-length);width:var(--direction-depth);
+  mask-image:linear-gradient(to bottom,transparent,black min(8px,24%),black max(calc(100% - 8px),76%),transparent);
+}
+.canvas-direction-hints [data-side="top"]{top:0;background:linear-gradient(to bottom,var(--direction-color),transparent)}
+.canvas-direction-hints [data-side="bottom"]{bottom:0;background:linear-gradient(to top,var(--direction-color),transparent)}
+.canvas-direction-hints [data-side="left"]{left:0;background:linear-gradient(to right,var(--direction-color),transparent)}
+.canvas-direction-hints [data-side="right"]{right:0;background:linear-gradient(to left,var(--direction-color),transparent)}
+.canvas-direction-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@keyframes canvas-direction-pulse{
+  0%,50%,100%{opacity:0}
+  10%,38%{opacity:.85}
+  24%{opacity:.38}
+}
+@media(prefers-reduced-motion:reduce){
+  .canvas-direction-hints{animation:none;opacity:.55}
+}
 
 /* ---------- 多文件：左侧文件侧栏（仿 Edge 竖向标签页） ----------
    侧栏是浮在画布之上的覆盖层，不参与布局：折叠时只是左侧一列小圆角色条，
@@ -1133,6 +1162,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 }
 /* 测量坐标前临时全量渲染，保证 getBoundingClientRect 精确 */
 #tree.no-cv .tree-node,
+#tree.virtualized .tree-node.restoring-canvas-anchor,
 #editorTree.no-cv .tree-node{content-visibility:visible !important}
 
 /* ---------- 底栏 ---------- */
@@ -1854,8 +1884,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   padding:10px 12px 10px 18px;
   border:1px solid var(--border);
   border-radius:16px;
-  background:var(--panel);
-  backdrop-filter:blur(20px);
+  background:var(--card);
   box-shadow:0 6px 24px rgba(0,0,0,.1);
   color:var(--text);
   font-size:13px;

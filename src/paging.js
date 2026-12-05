@@ -34,7 +34,8 @@ export function pagedChildren(node, container, source, path, render, changed, fi
     };
     return button;
   };
-  const show = (key, offset = Math.max(0, mountedStart)) => {
+  const pageSize = () => source.paged === false && !compact ? MAX_RENDERED_CHILDREN : PAGE_SIZE;
+  const show = (key, offset = Math.max(0, mountedStart), deferChange = false) => {
     if (pending && Object.is(key, pendingKey) && offset === pendingOffset) return pending;
     const request = ++generation;
     controller?.abort();
@@ -53,7 +54,7 @@ export function pagedChildren(node, container, source, path, render, changed, fi
       try {
         if (signal.aborted || request !== generation) return false;
         // Disk-backed sources and reclaimed branches keep their smaller I/O pages.
-        const limit = source.paged === false && !compact ? MAX_RENDERED_CHILDREN : PAGE_SIZE;
+        const limit = pageSize();
         const page = await source.getChildren(path, { offset, key, firstArrayOnly, signal, limit });
         if (signal.aborted || request !== generation) return false;
         if (mountedStart === page.start && !trimmed) {
@@ -61,7 +62,7 @@ export function pagedChildren(node, container, source, path, render, changed, fi
             node._pageError = null;
             const navigation = container.children[container.children.length - 1];
             if (navigation?.className === 'page-navigation') navigation.children[1].textContent = `${page.start + 1}–${page.end} / ${page.total}`;
-            changed();
+            if (!deferChange) changed();
           }
           return true;
         }
@@ -93,7 +94,7 @@ export function pagedChildren(node, container, source, path, render, changed, fi
         node._pageStart = page.start;
         trimmed = false;
         node._pageError = null;
-        changed();
+        if (!deferChange) changed();
         source.prefetchChildren?.(path, page, { firstArrayOnly, signal });
         return true;
       } catch (error) {
@@ -114,7 +115,7 @@ export function pagedChildren(node, container, source, path, render, changed, fi
             navigation.children[1].textContent = t('加载失败，可再次翻页重试');
           }
         }
-        changed();
+        if (!deferChange) changed();
         return false;
       } finally {
         if (request === generation) {
@@ -126,28 +127,39 @@ export function pagedChildren(node, container, source, path, render, changed, fi
     return pending;
   };
   node._ensureChildren = show;
-  node._trimChildren = selected => {
-    generation++; controller?.abort(); pending = null;
+  node._pageSize = pageSize;
+  node._trimChildren = async (selected, pause, current = () => true) => {
+    const request = ++generation;
+    controller?.abort(); pending = null;
     releasePage?.(); releasePage = null; pageRef = null;
     compact = true; trimmed = true;
     node.setAttribute('aria-busy', 'false');
-    const kept = []; let run = [];
-    const flush = () => {
-      if (!run.length) return;
-      const key = run[0]._pageKey;
-      const hint = document.createElement('div'); hint.className = 'trimmed-range';
-      const label = document.createElement('span'); label.textContent = msg`已精简 ${run.length} 项远处内容`;
-      const restore = document.createElement('button'); restore.type = 'button'; restore.textContent = t('查看此处');
-      restore.onclick = e => { e.stopPropagation(); show(key); };
-      hint.append(label, restore); kept.push(hint);
-      for (const child of run) discardPagedTree(child);
-      run = [];
+    let label, removed = 0, processed = 0;
+    const updateHint = () => {
+      if (label) label.textContent = msg`已精简 ${removed} 项远处内容`;
     };
     for (const child of [...container.children]) {
-      if (selected.has(child)) run.push(child);
-      else { flush(); kept.push(child); }
+      if (!current() || request !== generation) return;
+      if (!selected.has(child)) { updateHint(); label = null; continue; }
+      if (!label) {
+        const key = child._pageKey;
+        const hint = document.createElement('div'); hint.className = 'trimmed-range';
+        label = document.createElement('span');
+        const restore = document.createElement('button'); restore.type = 'button'; restore.textContent = t('查看此处');
+        restore.onclick = e => { e.stopPropagation(); show(key); };
+        hint.append(label, restore);
+        container.insertBefore(hint, child);
+        removed = 0;
+      }
+      discardPagedTree(child);
+      child.remove();
+      removed++;
+      if (pause && ++processed % 32 === 0) {
+        updateHint();
+        await pause();
+      }
     }
-    flush(); container.replaceChildren(...kept);
+    updateHint();
   };
   node._setPageRetained = keep => {
     retainedWanted = keep;

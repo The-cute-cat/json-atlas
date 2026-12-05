@@ -104,6 +104,10 @@
         <div id="world" class="world">
           <div id="tree" class="tree"></div>
         </div>
+        <div id="canvasDirectionHints" class="canvas-direction-hints" hidden>
+          <div id="canvasDirectionFog" aria-hidden="true"></div>
+          <span id="canvasDirectionStatus" class="canvas-direction-status" role="status"></span>
+        </div>
         <div id="zoomDock">
           <button id="zoomOutBtn" title="缩小">−</button>
           <button id="zoomLabel" class="zoom-label" type="button" title="恢复缩放至 100%">100%</button>
@@ -770,7 +774,7 @@
   <button id="updateNoticeDismiss" type="button" aria-label="关闭更新提醒" title="关闭更新提醒">×</button>
 </aside>
 <div id="nodeBudgetNotice" class="node-budget-notice" hidden>
-  <span role="status">显示节点较多，可精简远处未阅读的内容。</span>
+  <span id="nodeBudgetStatus" role="status">显示节点较多，可精简远处未阅读的内容。</span>
   <button id="reclaimNodesBtn" type="button">精简远处节点</button>
 </div>
 <div id="loadingStatus" class="loading-status" role="status" hidden>

@@ -26,52 +26,81 @@ export class NodeBudget {
     }
   }
   count() { return this.root.querySelectorAll('.tree-node').length; }
-  bounds(node) {
+  bounds(node, scale = 1) {
     // Reading a skipped child's header forces content-visibility to lay it out
     // and changes preceding estimates. Measure the outer box instead.
     const rect = node.getBoundingClientRect?.() || node.firstElementChild?.getBoundingClientRect?.();
     if (!rect) return null;
-    return { top: rect.top, bottom: node.classList.contains('branch') ? Math.min(rect.bottom, rect.top + 80) : rect.bottom, left: rect.left, right: rect.right };
+    return { top: rect.top, bottom: node.classList.contains('branch') ? Math.min(rect.bottom, rect.top + 80 * scale) : rect.bottom, left: rect.left, right: rect.right };
   }
-  notify() { this.warned = true; return this.update(); }
+  notify() { this.warned = true; this.warningCount = this.count(); return true; }
   update(count = this.count()) {
-    if (count < this.limit) this.warned = false;
+    if (count < Math.min(this.limit, this.warningCount)) this.warned = false;
     return this.warned;
   }
   reset() { this.observer?.disconnect(); this.warned = false; this.read = new WeakSet(); this.watched = new WeakSet(); }
-  reclaim(viewport) {
+  async reclaim(viewport, { pause, current = () => true, beforeTrim } = {}) {
     const nodes = [...this.root.querySelectorAll('.tree-node')];
-    const before = nodes.length, protectedNodes = new Set(), parents = new Map(), distances = new Map();
-    for (const node of nodes) {
+    const before = nodes.length;
+    const protectedNodes = new Set(), parents = new Map(), distances = new Map();
+    const sizes = new Map();
+    let anchor;
+    for (const [index, node] of nodes.entries()) {
+      if (!current()) return null;
       let parent = node.parentElement;
       while (parent && parent !== this.root && !parent.classList.contains('tree-node')) parent = parent.parentElement;
       parents.set(node, parent === this.root ? null : parent);
       const rect = this.bounds(node);
-      const distance = rect && viewport ? Math.max(viewport.top - rect.bottom, rect.top - viewport.bottom, viewport.left - rect.right, rect.left - viewport.right, 0) : Infinity;
+      const distance = nodeDistance(rect, viewport);
       distances.set(node, distance);
-      if (this.read.has(node) || distance <= 400) protectedNodes.add(node);
+      if (distance <= 400) protectedNodes.add(node);
+      if (!anchor && distance === 0 && rect.top < viewport.bottom && rect.bottom > viewport.top) anchor = node;
+      if (pause && index % 80 === 79) await pause();
     }
+    if (!current()) return null;
     for (const node of [...nodes].reverse()) {
-      if (protectedNodes.has(node) && parents.get(node)) protectedNodes.add(parents.get(node));
+      const parent = parents.get(node);
+      const size = (sizes.get(node) || 0) + 1;
+      sizes.set(node, size);
+      if (parent) sizes.set(parent, (sizes.get(parent) || 0) + size);
+      if (this.read.has(node)) protectedNodes.add(node);
+      if (protectedNodes.has(node) && parent) protectedNodes.add(parent);
     }
     const rootNode = this.root.firstElementChild;
-    const candidates = nodes.filter(node => node !== rootNode && !protectedNodes.has(node) && parents.get(node)?._trimChildren)
+    const trimmable = node => node && node !== rootNode && !protectedNodes.has(node) && parents.get(node)?._trimChildren;
+    // Only score disjoint subtrees. Counting descendants once avoids repeatedly
+    // walking overlapping branches while selecting what to remove.
+    const candidates = nodes.filter(node => trimmable(node) && !trimmable(parents.get(node)))
       .sort((a, b) => distances.get(b) - distances.get(a));
-    const remaining = new Set(nodes), selected = new Set();
-    for (const node of candidates) {
-      if (remaining.size <= this.target) break;
-      if (!remaining.has(node)) continue;
-      for (const child of node.querySelectorAll('.tree-node')) { remaining.delete(child); selected.delete(child); }
-      remaining.delete(node); selected.add(node);
-    }
+    const target = this.warned
+      ? Math.min(this.target, Math.max(1, this.warningCount - (this.limit - this.target)))
+      : this.target;
+    let remaining = before;
     const groups = new Map();
-    for (const node of selected) {
+    for (const node of candidates) {
+      if (remaining <= target) break;
+      remaining -= sizes.get(node);
       const parent = parents.get(node);
       if (!groups.has(parent)) groups.set(parent, new Set());
       groups.get(parent).add(node);
     }
-    for (const [parent, children] of groups) parent._trimChildren(children);
+    beforeTrim?.(anchor);
+    let groupCount = 0;
+    for (const [parent, children] of groups) {
+      if (!current()) return null;
+      await parent._trimChildren(children, pause, current);
+      if (pause && ++groupCount % 8 === 0) await pause();
+    }
+    if (!current()) return null;
     const after = this.count(); this.update(after);
     return { before, after, removed: before - after };
   }
+}
+
+export function nodeDistance(rect, viewport) {
+  if (!rect || !viewport) return Infinity;
+  if (rect.left === rect.right && rect.top === rect.bottom) return Infinity;
+  const distance = Math.max(viewport.top - rect.bottom, rect.top - viewport.bottom,
+    viewport.left - rect.right, rect.left - viewport.right, 0);
+  return Number.isFinite(distance) ? distance : Infinity;
 }

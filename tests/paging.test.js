@@ -13,9 +13,11 @@ test.before(() => setLanguage('zh-CN'));
 class Element {
   children = [];
   attributes = {};
-  appendChild(child) { this.children.push(child); return child; }
+  appendChild(child) { this.children.push(child); child.parentElement = this; return child; }
   append(...children) { children.forEach(child => this.appendChild(child)); }
-  replaceChildren(...children) { this.children = children; }
+  replaceChildren(...children) { this.children = []; this.append(...children); }
+  insertBefore(child, reference) { this.children.splice(this.children.indexOf(reference), 0, child); child.parentElement = this; }
+  remove() { const parent = this.parentElement; parent.children.splice(parent.children.indexOf(this), 1); this.parentElement = null; }
   setAttribute(key, value) { this.attributes[key] = value; }
 }
 const sourceText = readFileSync(new URL('../src/paging.js', import.meta.url), 'utf8')
@@ -103,7 +105,12 @@ test('trimmed wide roots preserve nearby nodes and restore removed ranges with b
   const first = container.children[0];
   let disposed = 0;
   for (const child of container.children.slice(1900, 3000)) child._disposeBudget = () => disposed++;
-  node._trimChildren(new Set(container.children.slice(1900, 3000)));
+  let yielded = 0;
+  await node._trimChildren(new Set(container.children.slice(1900, 3000)), async () => {
+    assert.equal(container.children[0], first);
+    yielded++;
+  });
+  assert(yielded > 0);
   assert.equal(items().length, 1900); assert.equal(container.children[0], first); assert.equal(disposed, 1100);
   const hint = container.children.find(child => child.className === 'trimmed-range');
   hint.children[1].onclick(event); await settle();
@@ -116,7 +123,7 @@ test('trimmed wide roots preserve nearby nodes and restore removed ranges with b
 test('trimmed object keys on the same original page are recreated rather than skipped', async () => {
   const { node, container, items } = mount(new MemoryDataSource(Object.fromEntries(Array.from({ length: 205 }, (_, i) => [`key.${i}`, i]))));
   await node._ensureChildren();
-  node._trimChildren(new Set(container.children.slice(50)));
+  await node._trimChildren(new Set(container.children.slice(50)));
   await node._ensureChildren('key.75');
   assert.equal(items().length, 100); assert(items().some(item => item.key === 'key.75'));
 });
