@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization Culture="en-US" xmlns="http://schemas.microsoft.com/wix/2006/localization">
+  <String Id="AtlasExitTitle">JSON Atlas Setup</String>
+  <String Id="AtlasExitHeading">JSON Atlas setup is complete</String>
+  <String Id="AtlasExitSummary">Click Finish to close the setup wizard.</String>
+  <String Id="AtlasExitLaunch">Launch JSON Atlas</String>
+  <String Id="AtlasExitFinish">Finish</String>
+</WixLocalization>

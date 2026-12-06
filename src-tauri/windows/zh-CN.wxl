@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization Culture="zh-CN" xmlns="http://schemas.microsoft.com/wix/2006/localization">
+  <String Id="AtlasExitTitle">JSON Atlas 安装程序</String>
+  <String Id="AtlasExitHeading">JSON Atlas 安装向导已完成</String>
+  <String Id="AtlasExitSummary">单击“完成”关闭安装向导。</String>
+  <String Id="AtlasExitLaunch">启动 JSON Atlas</String>
+  <String Id="AtlasExitFinish">完成</String>
+</WixLocalization>

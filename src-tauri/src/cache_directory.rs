@@ -30,7 +30,7 @@ pub(crate) fn source_key(canonical: &Path) -> String {
     )
 }
 
-fn managed_file(name: &str, retained: bool) -> bool {
+pub(crate) fn managed_file(name: &str, retained: bool) -> bool {
     if retained && name == "current.json" {
         return true;
     }

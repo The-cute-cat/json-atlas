@@ -129,37 +129,52 @@ export function pagedChildren(node, container, source, path, render, changed, fi
   node._ensureChildren = show;
   node._pageSize = pageSize;
   node._trimChildren = async (selected, pause, current = () => true) => {
+    if (!current()) return;
     const request = ++generation;
     controller?.abort(); pending = null;
     releasePage?.(); releasePage = null; pageRef = null;
     compact = true; trimmed = true;
     node.setAttribute('aria-busy', 'false');
-    let label, removed = 0, processed = 0;
-    const updateHint = () => {
-      if (label) label.textContent = msg`已精简 ${removed} 项远处内容`;
+    let processed = 0;
+    const changedRanges = new Set();
+    const updateHints = () => {
+      for (const range of changedRanges) {
+        range.label.textContent = msg`已精简 ${range.count} 项远处内容`;
+      }
+      changedRanges.clear();
     };
     for (const child of [...container.children]) {
       if (!current() || request !== generation) return;
-      if (!selected.has(child)) { updateHint(); label = null; continue; }
-      if (!label) {
-        const key = child._pageKey;
+      if (!selected.has(child)) continue;
+      const previous = child.previousElementSibling?._trimmedRange;
+      const nextHint = child.nextElementSibling;
+      const next = nextHint?._trimmedRange;
+      let range = previous || next;
+      if (!range) {
         const hint = document.createElement('div'); hint.className = 'trimmed-range';
-        label = document.createElement('span');
+        const label = document.createElement('span');
         const restore = document.createElement('button'); restore.type = 'button'; restore.textContent = t('查看此处');
-        restore.onclick = e => { e.stopPropagation(); show(key); };
+        range = hint._trimmedRange = { key:child._pageKey, label, count:0 };
+        restore.onclick = e => { e.stopPropagation(); show(range.key); };
         hint.append(label, restore);
         container.insertBefore(hint, child);
-        removed = 0;
+      } else if (!previous) {
+        range.key = child._pageKey;
+      } else if (next) {
+        range.count += next.count;
+        changedRanges.delete(next);
+        nextHint.remove();
       }
       discardPagedTree(child);
       child.remove();
-      removed++;
+      range.count++;
+      changedRanges.add(range);
       if (pause && ++processed % 32 === 0) {
-        updateHint();
+        updateHints();
         await pause();
       }
     }
-    updateHint();
+    updateHints();
   };
   node._setPageRetained = keep => {
     retainedWanted = keep;

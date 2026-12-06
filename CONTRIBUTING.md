@@ -34,15 +34,16 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --release --locked -- -D warni
 
 Rust 构建需要先生成前端的 `dist/` 目录。`npm run desktop:build -- -- --locked` 同时构建两种安装包：EXE 输出到 `src-tauri/target/release/bundle/nsis/`，MSI 输出到 `src-tauri/target/release/bundle/msi/`。只构建 MSI 时运行 `npm run desktop:build -- --bundles msi -- --locked`。首次构建 MSI 时，Tauri 会下载并缓存 WiX 工具集，需要网络连接。提交时保留 `package-lock.json` 和 `src-tauri/Cargo.lock`，不要提交依赖目录和编译产物。
 
-MSI 使用固定的 `bundle.windows.wix.upgradeCode` 标识同一应用的后续更新，不要在版本更新时更换它。NSIS 的 `.nsh` 安装钩子仅适用于 EXE；MSI 使用 Tauri 的 WiX 安装流程和文件关联配置，详情见 [Tauri Windows 打包说明](https://v2.tauri.app/distribute/windows-installer/)。发布前分别验证安装、升级、卸载及文件关联，切换安装格式前先卸载旧格式，避免同时安装两份。
+英文和简体中文 MSI 共用固定的 `bundle.windows.wix.upgradeCode`，自定义完成页文案位于 `src-tauri/windows/` 下对应语言的 `.wxl` 文件。NSIS 的 `.nsh` 安装钩子适用于 EXE。发布前分别验证安装、跨语言升级、卸载及文件关联。切换 EXE 与 MSI 安装格式时，先卸载旧格式。参见 [Tauri Windows 打包说明](https://v2.tauri.app/distribute/windows-installer/)。
 
 `src-tauri/windows/file-associations.wxs` 为 MSI 补充与 EXE 共用的 `JSONAtlas.Document` 标识、“打开方式”和 Windows 默认应用注册，避免切换安装方式后原有选择指向失效的标识。不要移除该兼容标识或直接写入 Windows 的 `UserChoice`。打包后可运行以下只读检查；发布流程也执行同一检查：
 
 ```powershell
-./scripts/check-msi.ps1 -Path 'src-tauri/target/release/bundle/msi/JSON Atlas_0.4.0_x64_zh-CN.msi'
+Get-ChildItem -LiteralPath src-tauri/target/release/bundle/msi -Filter *.msi |
+  ForEach-Object { ./scripts/check-msi.ps1 -Path $_.FullName }
 ```
 
-该检查核对安装包内的注册信息及组件引用，不能替代实际安装、升级和卸载测试。校验步骤排在打包之后，因此失败时草稿 Release 已经生成；请删除该草稿，修复后重新触发工作流，不要把未通过校验的产物公开发布。
+该检查读取安装包的语言、完成页、升级规则、文件关联及卸载配置。实际安装、升级和卸载需另行验证。校验失败时草稿 Release 已经生成，请修复后重新触发工作流再发布。
 
 `windows/installer-ui.wxs` 定义 MSI 完成页及卸载清理条件；`installer_cleanup.rs` 在启动 WebView 前处理清理请求。普通卸载及静默卸载均自动删除当前用户的 `%LOCALAPPDATA%\io.hopecat.jsonatlas` 和 `%APPDATA%\io.hopecat.jsonatlas`，不弹出选择框。仅应用专用目录会被清理，目录链接会拒绝处理。不要把文件浏览记录中的原文件路径加入清理范围。
 

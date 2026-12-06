@@ -164,7 +164,7 @@ jobs:
           tagName: ${{ env.RELEASE_TAG }}
           releaseName: '${{ env.RELEASE_TAG }}'
           releaseBody: |
-            ${{ steps.version.outputs.prerelease == 'true' && '此版本为预发布，提供 `*-setup.exe` 安装包。' || '下载 `*-setup.exe` 或 `.msi` 安装包，选择一种安装即可。' }}当前安装包未配置代码签名，安装前请核对下载来源。
+            ${{ steps.version.outputs.prerelease == 'true' && '此版本为预发布，提供中英文双语的 `*-setup.exe` 安装包。' || '请选择一个 Windows 安装包。`*-setup.exe` 支持中英文，`*_en-US.msi` 使用英文安装向导，`*_zh-CN.msi` 使用简体中文安装向导。' }}当前安装包未配置代码签名，安装前请核对下载来源。
 
             免安装版 `*-portable.zip` 解压后直接运行 `json-atlas.exe`，无需安装，也不会注册文件关联、没有卸载入口，设置与阅读历史仍写入用户数据目录。
 
@@ -197,14 +197,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload ${env:RELEASE_TAG} "JSON-Atlas-${env:RELEASE_TAG}-portable.zip" --clobber
 
-      - name: 校验 MSI 文件关联
+      - name: 校验中英文 MSI
         if: steps.version.outputs.prerelease == 'false'
         shell: pwsh
         run: |
-          $packages = @(Get-ChildItem -LiteralPath src-tauri/target/release/bundle/msi -Filter *.msi)
-          if ($packages.Count -eq 0) { throw '没有生成 MSI 安装包' }
-          foreach ($package in $packages) {
-            ./scripts/check-msi.ps1 -Path $package.FullName
+          foreach ($language in @('en-US', 'zh-CN')) {
+            $packages = @(Get-ChildItem -LiteralPath src-tauri/target/release/bundle/msi -Filter "*_$language.msi")
+            if ($packages.Count -ne 1) { throw "应当生成一个 $language MSI 安装包" }
+            ./scripts/check-msi.ps1 -Path $packages[0].FullName
           }
 
       - name: 上传两个 IDE 插件到 Release

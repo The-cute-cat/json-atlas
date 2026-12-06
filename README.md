@@ -43,7 +43,7 @@ The browser edition loads site resources on first visit but processes file conte
 
 ## Install
 
-The [Releases page](https://github.com/The-cute-cat/json-atlas/releases) includes stable builds and pre-releases. Pre-release Windows builds provide an EXE installer and a portable ZIP. Stable builds also provide an MSI.
+The [Releases page](https://github.com/The-cute-cat/json-atlas/releases) includes stable builds and pre-releases. Windows builds provide a bilingual EXE installer and a portable ZIP. Stable releases also offer separate MSI installation wizards in English (`en-US`) and Simplified Chinese (`zh-CN`). You can choose the app language in Settings after installation.
 
 Stable Windows builds are also published to the [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD). The store edition is listed as MSIX, updates through Microsoft Store, and shows the package version (for example `1.5.0.0`) rather than the app version (`0.5.0`).
 

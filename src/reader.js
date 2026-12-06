@@ -207,7 +207,7 @@ function applyIdeChange(text, inputType){
     const resolved = resolveDoc(doc); doc.data = resolved.data; parsedData = doc.data;
     // Tree rendering refreshes its source when switching back; IDE search uses raw lines.
   } catch(error){ doc.ideError = error.message; }
-  persistDraft(doc);
+  checkpointEditDraft(doc);
   searchGeneration++; focusGeneration++; matches = []; currentMatchIndex = -1;
   setSearchCount(''); nextMatchBtn.disabled = true; prevMatchBtn.disabled = true;
   renderIdeBuffer(doc); updateDocHeader(doc); syncEditing();
@@ -252,7 +252,7 @@ function documentMenuState(){
     {id:'new-document',enabled:!templateEditing},
     {id:'close',text:t('关闭当前文件'),shortcut:shortcutText('close'),enabled:!templateEditing && !!doc},
     {id:'find',enabled:!!doc},
-    {id:'reset',text:t('重置视图'),shortcut:shortcutText('resetView'),enabled:!!doc && !doc.error},
+    {id:'reset',text:document.getElementById('resetViewBtn').textContent || t('重置视图'),shortcut:shortcutText('resetView'),enabled:!!doc && !doc.error},
     {id:'settings',text:t('设置…'),shortcut:shortcutText('settings'),enabled:!templateEditing},
     {id:'about',text:t('关于 JSON Atlas'),shortcut:macPlatform ? null : shortcutText('about'),enabled:!templateEditing},
     {id:'check-update',enabled:!templateEditing}
@@ -627,7 +627,7 @@ function applyNodeEdit(){
   // Export omits skipped JSONL lines; the loaded document retains its diagnostics.
   doc.searchQuery = '';
   editingNode = null; document.getElementById('valueEditDialog').close();
-  persistDraft(doc);
+  checkpointEditDraft(doc);
   activateDoc(doc.id, doc.design ? state.path : null);
   if(doc.design) viewport.focus({preventScroll:true});
 }
@@ -725,6 +725,8 @@ let canvasLocationTimer = null;
 let canvasFogSignature = '';
 let lastVisibleCanvasNode;
 let lastVisibleCanvasRoot;
+let canvasLocationRevision = 0;
+let lastCanvasScan;
 let pendingCanvasRestore;
 let canvasReadingHold;
 
@@ -873,7 +875,7 @@ function snapshotDoc(){
     if(lastViewState) doc.view = { ...lastViewState };
     const vp = canvasViewportRect();
     if(vp && !viewer.classList.contains('index-content-hidden')){
-      const location = findCanvasLocation(vp);
+      const location = measureCanvasLocation(vp, true);
       if(location.visible && location.node._path){
         const {rect} = location;
         doc.viewAnchor = {
@@ -1036,9 +1038,7 @@ function activateDoc(id, designPath = null){
 
   const activation = expansionGeneration;
   restoringExpansion = activation;
-  requestAnimationFrame(async () => {
-    if(activation !== expansionGeneration) return;
-    if(activeDocId !== doc.id) return;
+  const restoreExpansion = async () => {
     if(Array.isArray(doc.openPaths)){
       try{
         await expandByPaths(doc.openPaths, {
@@ -1067,6 +1067,11 @@ function activateDoc(id, designPath = null){
       searchTree(doc.searchQuery);
     }
     if(doc.design && designPath?.length) await selectDesignPath(designPath, activation);
+  };
+  requestAnimationFrame(() => {
+    if(activation !== expansionGeneration || activeDocId !== doc.id) return;
+    const finishActivity = beginFileActivity(doc.path);
+    return restoreExpansion().finally(finishActivity);
   });
 
   scheduleSessionSave();
@@ -1096,8 +1101,9 @@ function closeDoc(id){
     withdrawView();
   }else if(wasActive || (!activeDoc() && !selectedLoad && loading)){
     const next = docs[Math.min(idx, docs.length - 1)];
-    if(next.unloaded && desktop && next.path) withdrawView();
-    activateDoc(next.id);
+    const available = next.unloaded === 'interrupted' ? docs.find(doc => doc.unloaded !== 'interrupted') : next;
+    if(!available || (available.unloaded && desktop && available.path)) withdrawView();
+    if(available) activateDoc(available.id);
   }else{
     renderRail();
   }
@@ -1153,6 +1159,7 @@ function fileProblem(doc){
 }
 /* 条纹信息里的一行摘要：类型 / 记录数 / 体积 */
 function railMeta(doc, problem = fileProblem(doc)){
+  if(doc.unloaded === 'interrupted') return t('上次载入中断 · 点击重试');
   if(doc.unloaded) return doc.unloaded === 'idle' ? t('内存已释放 · 点击重新载入') : t('待载入 · 点击打开');
   const bits = [doc.kind === 'jsonl' ? 'JSONL' : 'JSON'];
   if(doc.temporary) bits.unshift(t('临时文件'));
@@ -1360,6 +1367,18 @@ function createRailRow(){
 function renderRail(){
   pendingRailRefresh = false;
   refreshMemoryStats();
+  const retries = document.getElementById('interruptedLoadActions');
+  const interrupted = activeDoc() ? [] : docs.filter(doc => doc.unloaded === 'interrupted');
+  retries.hidden = !interrupted.length;
+  retries.replaceChildren(...interrupted.map(doc => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'desktop-open';
+    button.textContent = msg`重试载入 ${doc.name}`;
+    button.disabled = fileLoads.some(job => job.file.resumeId === doc.id);
+    button.addEventListener('click', () => activateDoc(doc.id));
+    return button;
+  }));
   if(!railList){
     applyRailStyle();
     initializeRail();
@@ -1752,6 +1771,7 @@ async function loadFile(file, sessions, job = null){
   loadingProgress.removeAttribute('value');
   let indexedSource = null;
   let attached = false;
+  const finishActivity = beginFileActivity(file.path);
   try{
     const metadata = file.path ? await statNativeFile(file.path) : file;
     if(controller.signal.aborted) return;
@@ -1806,6 +1826,7 @@ async function loadFile(file, sessions, job = null){
     if(file.temporary){
       doc.temporary = true; doc.dirty = true;
       if(doc.kind === 'jsonl') doc.name = doc.name.replace(/\.json$/, '.jsonl');
+      checkpointEditDraft(doc);
     }
     // Windows paths are case insensitive; native canonical paths identify documents.
     doc.identity = doc.path && filePathKey(doc.path);
@@ -1881,6 +1902,7 @@ async function loadFile(file, sessions, job = null){
       }else showToast(t('打开失败：') + t('文件缺失'));
     }else if(error.name !== 'AbortError') showToast(t('打开失败：') + (error.message || String(error)));
   }finally{
+    finishActivity?.();
     if(indexedSource && !attached) indexedSource.dispose();
     if(activeLoad === controller){ activeLoad = null; loadingStatus.hidden = true; }
   }
@@ -1999,30 +2021,33 @@ function scheduleIndexVerification(doc){
     if(!current()) return;
     indexVerification = indexVerification.then(async () => {
       if(!current()) return;
-      if(!pending){
-        await source.verifyIndex();
-        return;
-      }
-      let valid = false;
+      const finishActivity = beginFileActivity(doc.path);
       try{
-        valid = await source.verifyIndex();
-      }catch(error){
-        if(current()) console.warn(t('索引缓存核验失败'), error);
-      }
-      if(!current()) return;
-      if(valid){
-        delete doc.indexRebuild;
-        if(doc === activeDoc()){
-          if(doc.searchQuery && restoringExpansion !== expansionGeneration){
+        if(!pending){
+          await source.verifyIndex();
+          return;
+        }
+        let valid = false;
+        try{
+          valid = await source.verifyIndex();
+        }catch(error){
+          if(current()) console.warn(t('索引缓存核验失败'), error);
+        }
+        if(!current()) return;
+        if(valid){
+          delete doc.indexRebuild;
+          if(doc === activeDoc() && doc.searchQuery && restoringExpansion !== expansionGeneration){
             searchInput.value = quickSearchInput.value = doc.searchQuery;
             searchTree(doc.searchQuery);
           }
+          enforceResidentLimit();
+          scheduleMemoryRelease();
+          renderRail();
+        }else{
+          await rebuildChangedIndex(doc, source, controller);
         }
-        enforceResidentLimit();
-        scheduleMemoryRelease();
-        renderRail();
-      }else{
-        await rebuildChangedIndex(doc, source, controller);
+      }finally{
+        finishActivity?.();
       }
     }).catch(error => {
       if(current()) console.warn(t('未能保存大文件索引'), error);
@@ -2092,7 +2117,8 @@ function saveReopenCopy(notify = showToast){
 
   if(desktop){
     const files = new Map(docs.filter(doc => doc.path).map(doc => [docKey(doc), {
-      path:doc.path, name:doc.name, size:doc.size, kind:doc.kind
+      path:doc.path, name:doc.name, size:doc.size, kind:doc.kind,
+      interrupted:doc.unloaded === 'interrupted' || undefined
     }]));
     for(const job of fileLoads) if(job.key && !files.has(job.key)) files.set(job.key, { path:job.path });
     const snapshot = { version: 3,
@@ -2288,16 +2314,16 @@ function showNodeLimit(scope = tree, message){
     showToast(message ?? t('已接近 5000 个显示节点上限，可精简远处内容后继续展开'));
   }
 }
-function visibleTreeAnchor(scope, viewportRect){
+function visibleTreeAnchor(scope, viewportRect, scale){
   for(const node of scope.querySelectorAll('.tree-node')){
-    if(anchorInViewport(node, viewportRect)) return node;
+    if(anchorInViewport(node, viewportRect, scale)) return node;
   }
   return null;
 }
 
-function anchorInViewport(node, viewportRect){
+function anchorInViewport(node, viewportRect, scale){
   if(!node || node.isConnected === false) return false;
-  const rect = nodeBudget.bounds(node);
+  const rect = nodeBudget.bounds(node, scale);
   return nodeDistance(rect, viewportRect) === 0 && rect.top < viewportRect.bottom && rect.bottom > viewportRect.top;
 }
 
@@ -2325,7 +2351,9 @@ reclaimNodesBtn.addEventListener('click', async () => {
   if(reclaimNodesBtn.disabled) return;
   const generation = ++expansionGeneration;
   const root = tree.firstElementChild;
+  const hold = canvasReadingHold?.current() ? canvasReadingHold : null;
   focusGeneration++;
+  if(hold) hold.focus = focusGeneration;
   const sameTree = () => expansionGeneration === generation && tree.firstElementChild === root;
   reclaimNodesBtn.disabled = true;
   reclaimNodesBtn.hidden = true;
@@ -2333,31 +2361,41 @@ reclaimNodesBtn.addEventListener('click', async () => {
   try{
     await yieldTreeWork();
     const before = nodeBudget.count();
+    const retryUntil = Date.now() + 10000;
     let result, restoreAnchor;
     while(sameTree() && !result){
       if(mainView.isMoving()){
-        await yieldTreeWork();
+        if(Date.now() >= retryUntil) break;
+        await new Promise(resolve => setTimeout(resolve, 80));
         continue;
       }
-      const {x, y, scale} = mainView.state;
+      const {scale} = mainView.state;
+      const revision = mainView.inputRevision();
+      const focus = focusGeneration;
       const current = () => sameTree() && !mainView.isMoving() &&
-        mainView.state.x === x && mainView.state.y === y && mainView.state.scale === scale;
+        mainView.inputRevision() === revision && focusGeneration === focus;
       restoreAnchor = undefined;
       result = await nodeBudget.reclaim(viewport.getBoundingClientRect(), {
-        pause:yieldTreeWork, current,
-        beforeTrim: anchor => { restoreAnchor = preserveTreeAnchor(anchor, mainView); }
+        pause:yieldTreeWork, current, scale,
+        beforeTrim: anchor => { restoreAnchor = preserveTreeAnchor(anchor, mainView); },
+        afterTrim: () => restoreAnchor?.()
       });
       if(!sameTree()) return;
       // A camera move invalidates the removal plan, while the same operation
       // continues from the new position and retains any finished batches.
       restoreAnchor?.();
+      if(!result && Date.now() >= retryUntil) break;
     }
     if(!sameTree()) return;
     updateVirtualization();
     restoreAnchor?.();
     scheduleOverflowSweep();
-    const removed = before - result.after;
-    if(nodeBudgetNotice.hidden) expandAllBtn.focus();
+    if(!result && !nodeBudgetNotice.hidden){
+      showToast(t('画布持续移动，已暂停精简。可再次点击继续。'));
+      return;
+    }
+    const removed = before - (result?.after ?? nodeBudget.count());
+    if(nodeBudgetNotice.hidden && !mainView.isMoving()) expandAllBtn.focus();
     showToast(removed ? msg`已精简 ${removed} 个远处节点，可通过“查看此处”或搜索重新访问` : t('当前没有可精简的远处未阅读节点，可手动收起部分分支'));
   }finally{
     reclaimNodesBtn.disabled = false;
@@ -2822,13 +2860,13 @@ async function expandVisible(root, scope = tree){
   const view = editor ? editorView : mainView;
   const area = editor ? editorViewport : viewport;
   const current = () => generation === expansionGeneration && docId === activeDocId && root.isConnected !== false;
-  const candidates = new Set();
+  const candidates = new Map();
   const addBranches = nodes => {
     for(const node of nodes){
       if(!node.classList.contains('branch')) continue;
       if(node.classList.contains('open') && node._pageStart !== undefined){
         addBranches(directChildrenContainer(node)?.children || []);
-      }else candidates.add(node);
+      }else if(!candidates.has(node)) candidates.set(node, {node, distance:undefined});
     }
   };
   addBranches([root]);
@@ -2837,25 +2875,38 @@ async function expandVisible(root, scope = tree){
   let visibleDuringExpansion = false;
   let inputRevision = view.inputRevision();
   let restoreAnchor;
+  let batch = 0, measuredViewport;
   while(candidates.size && current()){
     const viewportRect = area.getBoundingClientRect();
-    if(inputRevision !== view.inputRevision()){
+    const scale = view.state.scale;
+    const moved = inputRevision !== view.inputRevision();
+    if(moved){
       inputRevision = view.inputRevision();
       anchor = null;
       visibleDuringExpansion = false;
     }
-    if(!anchorInViewport(anchor, viewportRect)) anchor = visibleTreeAnchor(scope, viewportRect);
+    const lostAnchor = !anchorInViewport(anchor, viewportRect, scale);
+    if(lostAnchor) anchor = visibleTreeAnchor(scope, viewportRect, scale);
     visibleDuringExpansion ||= !!anchor;
     restoreAnchor = preserveTreeAnchor(anchor, view);
-    const ranked = [...candidates].map(node => ({node, distance:nodeDistance(nodeBudget.bounds(node), viewportRect)}))
-      .sort((first, second) => first.distance - second.distance);
+    // Reuse distances between batches, and resample after input or layout changes.
+    const remeasure = batch++ % 8 === 0 || moved || (lostAnchor && anchor) ||
+      !sameCanvasRect(measuredViewport, viewportRect);
+    measuredViewport = viewportRect;
+    const ranked = [...candidates.values()];
+    for(const candidate of ranked){
+      if(remeasure || candidate.distance === undefined){
+        candidate.distance = nodeDistance(nodeBudget.bounds(candidate.node, scale), viewportRect);
+      }
+    }
+    ranked.sort((first, second) => first.distance - second.distance);
     let count = scope.querySelectorAll('.tree-node').length;
     let added = 0;
     for(const {node} of ranked.slice(0, 12)){
       candidates.delete(node);
       if(node.isConnected === false) continue;
       const needsPage = node._pageStart === undefined;
-      const pageCount = needsPage ? Math.min(node._childCount ?? 0, node._pageSize?.() ?? PAGE_SIZE) : 0;
+      const pageCount = needsPage ? Math.min(node._childCount ?? 0, node._pageSize?.() ?? Infinity) : 0;
       if(count >= nodeBudget.limit || count + pageCount > nodeBudget.limit){
         stoppedAtLimit = true;
         continue;
@@ -2888,6 +2939,7 @@ async function expandVisible(root, scope = tree){
     const settle = frames => {
       if(!current() || inputRevision !== view.inputRevision()) return;
       restoreAnchor?.();
+      refreshCanvasReadingHold();
       const location = syncCanvasLocation();
       if(location && !location.visible && location.nearest) {
         focusGeneration++;
@@ -3230,8 +3282,53 @@ const SETTINGS_KEY = 'json-atlas_settings_v1';
 const TEMPLATE_KEY = 'json-atlas_template_v1';
 const LASTFILE_KEY = 'json-atlas_lastfile_v1';
 const DESIGN_DRAFT_PREFIX = 'json-atlas_design-draft_v1:';
+const FILE_ACTIVITY_KEY = 'json-atlas_file-activity_v1';
+const fileActivity = new Set();
+const interruptedFiles = new Set();
+if(desktop && !previewHost){
+  try{
+    const paths = JSON.parse(localStorage.getItem(FILE_ACTIVITY_KEY));
+    if(Array.isArray(paths)){
+      for(const path of paths) if(typeof path === 'string') interruptedFiles.add(path);
+    }
+  }catch(_){}
+}
+
+function writeFileActivity(){
+  try{
+    const paths = [...new Set([...fileActivity].map(activity => activity.path))];
+    if(paths.length) localStorage.setItem(FILE_ACTIVITY_KEY, JSON.stringify(paths));
+    else localStorage.removeItem(FILE_ACTIVITY_KEY);
+  }catch(_){}
+}
+
+function beginFileActivity(path){
+  if(!desktop || !path) return;
+  const activity = {path:filePathKey(path)};
+  fileActivity.add(activity);
+  writeFileActivity();
+  return () => {
+    fileActivity.delete(activity);
+    writeFileActivity();
+  };
+}
+
+function clearFileActivity(){
+  try{ localStorage.removeItem(FILE_ACTIVITY_KEY); }catch(_){}
+}
+
+const draftTimers = new Map();
+function checkpointEditDraft(doc){
+  if(!desktop || doc.design || !doc.dirty){
+    persistDraft(doc);
+  }else if(!draftTimers.has(doc)){
+    draftTimers.set(doc, setTimeout(() => persistDraft(doc, false, showToast, true), 500));
+  }
+}
 
 function persistDraft(doc, discard = false, notify = showToast, cacheOtherEdits = false){
+  clearTimeout(draftTimers.get(doc));
+  draftTimers.delete(doc);
   if(!doc.design && !doc.draftKey && !cacheOtherEdits) return true;
   const keep = doc.dirty && !discard;
   if(!keep && !doc.draftKey) return true;
@@ -3429,8 +3526,9 @@ languageRestartNow.addEventListener('click', async () => {
   if(desktop && !await prepareDesktopExit()) return;
   saveSession();
   if(!desktop){ window.location.reload(); return; }
+  clearFileActivity();
   try{ await restartApplication(); }
-  catch(error){ showToast(t('无法重启应用：') + (error.message || String(error))); }
+  catch(error){ writeFileActivity(); showToast(t('无法重启应用：') + (error.message || String(error))); }
 });
 
 const previewSettingsKeys = ['theme','legacyTreeLayout','defaultLevels','branchLineAction','nodeSelectionStyle',
@@ -4714,6 +4812,9 @@ let nativeRestore = null;
   const sessions = readSessions();
   if(desktop){
     const files = list.filter(item => typeof item?.path === 'string' && item.path);
+    for(const file of files){
+      if(interruptedFiles.has(filePathKey(file.path))) file.interrupted = true;
+    }
     nativeRestore = { files, sessions, activeKey: rec.activeKey };
     return;
   }
@@ -5411,7 +5512,7 @@ function stepEditHistory(redo = false){
   doc.ideFolds?.clear(); Object.assign(doc, revision);
   if(doc.savedText !== undefined) doc.dirty = doc.temporary || doc.missingFile === true || doc.text !== doc.savedText;
   doc.searchQuery = '';
-  persistDraft(doc);
+  checkpointEditDraft(doc);
   activateDoc(doc.id, topicSelection);
 }
 document.getElementById('deleteTopicDialog').addEventListener('close', () => {
@@ -5524,7 +5625,8 @@ async function prepareDesktopExit(){
     preparingExit = false;
   }
 }
-if(desktop) guardEditedClose(() => docs.some(d => d.dirty || d.saving), prepareDesktopExit, saveSession, () => !!cacheMaintenance).catch(console.error);
+if(desktop) guardEditedClose(() => docs.some(d => d.dirty || d.saving), prepareDesktopExit, saveSession,
+  () => !!cacheMaintenance, clearFileActivity).catch(console.error);
 
 /* ---------- 「更多」菜单 ---------- */
 const moreBtn = document.getElementById('moreBtn');
@@ -6424,7 +6526,7 @@ function createCanvasView(viewportEl, worldEl, labelEl, onChange){
   }
 
   /* 拖动平移 */
-  let sx = 0, sy = 0, ox = 0, oy = 0;
+  let sx = 0, sy = 0, ox = 0, oy = 0, dragMoved = false;
   function shiftLayout(dx, dy){
     state.x += dx;
     state.y += dy;
@@ -6439,7 +6541,7 @@ function createCanvasView(viewportEl, worldEl, labelEl, onChange){
     viewportEl.focus({ preventScroll: true });
 
     state.dragging = true;
-    recordInput();
+    dragMoved = false;
     sx = e.clientX; sy = e.clientY;
     ox = state.x; oy = state.y;
     viewportEl.classList.add('dragging');
@@ -6448,14 +6550,17 @@ function createCanvasView(viewportEl, worldEl, labelEl, onChange){
 
   viewportEl.addEventListener('pointermove', e => {
     if(!state.dragging) return;
+    const x = ox + (e.clientX - sx), y = oy + (e.clientY - sy);
+    if(x === state.x && y === state.y) return;
+    dragMoved = true;
     recordInput();
-    state.x = ox + (e.clientX - sx);
-    state.y = oy + (e.clientY - sy);
+    state.x = x;
+    state.y = y;
     apply();
   });
 
   const endDrag = () => {
-    if(state.dragging) recordInput();
+    if(state.dragging && dragMoved) lastInput = Date.now();
     state.dragging = false;
     viewportEl.classList.remove('dragging');
   };
@@ -6466,6 +6571,7 @@ function createCanvasView(viewportEl, worldEl, labelEl, onChange){
   /* 滚轮默认平移；Ctrl/⌘ + 滚轮缩放 */
   viewportEl.addEventListener('wheel', e => {
     e.preventDefault();
+    if(!e.deltaX && !e.deltaY) return;
 
     if(e.ctrlKey || e.metaKey){
       const rect = viewportEl.getBoundingClientRect();
@@ -6505,6 +6611,7 @@ function zoomAtCenter(factor){ mainView.zoomAt(factor); }
 function resetView(){ mainView.reset(); }
 
 function scheduleCanvasLocationCheck(){
+  canvasLocationRevision++;
   if(canvasLocationTimer !== null) return;
   canvasLocationTimer = setTimeout(() => {
     canvasLocationTimer = null;
@@ -6569,18 +6676,23 @@ function syncCanvasLocation(){
   let location = null;
   if(root && doc && !doc.error && !ideActive && !templateEditing &&
     !viewer.classList.contains('index-content-hidden') && rect){
-    location = findCanvasLocation(rect);
+    location = measureCanvasLocation(rect);
   }
   const offscreen = !!location && !location.visible;
   const label = offscreen ? t('移回视图') : t('重置视图');
+  const labelChanged = resetViewBtn.textContent !== label;
   for(const button of [resetViewBtn, document.getElementById('ctxCanvasReset')]){
     if(button.textContent !== label) button.textContent = label;
   }
   resetViewBtn.title = label + `（${shortcutText('resetView')}）`;
+  if(labelChanged) syncDocumentMenu();
   canvasDirectionHints.hidden = !offscreen;
   if(offscreen){
     renderCanvasFog(location.ranges);
-    const directions = new Intl.ListFormat(getLanguage()).format([...location.ranges.keys()].map(side => t(canvasSideLabels[side])));
+    const labels = [...location.ranges.keys()].map(side => t(canvasSideLabels[side]));
+    const language = getLanguage();
+    const directions = typeof Intl.ListFormat === 'function' ? new Intl.ListFormat(language).format(labels)
+      : labels.join(language === 'en' ? ', ' : '、');
     const status = directions ? msg`内容在视野${directions}。使用「移回视图」定位。`
       : t('视野内未显示内容。使用「移回视图」定位。');
     if(canvasDirectionStatus.textContent !== status) canvasDirectionStatus.textContent = status;
@@ -6588,11 +6700,24 @@ function syncCanvasLocation(){
   return location;
 }
 
-function addCanvasFogRange(ranges, rect, viewportRect){
-  const horizontal = rect.right <= viewportRect.left ? 'left'
-    : rect.left >= viewportRect.right ? 'right' : null;
-  const vertical = rect.bottom <= viewportRect.top ? 'top'
-    : rect.top >= viewportRect.bottom ? 'bottom' : null;
+function clippedCanvasEdge(start, end, viewportStart, viewportEnd){
+  // Keep small zoomed-out cards usable while treating thin edge slivers as offscreen.
+  const minimum = Math.min(16, (end - start) / 2, (viewportEnd - viewportStart) / 2);
+  if(end - viewportStart <= minimum) return -1;
+  if(viewportEnd - start <= minimum) return 1;
+  return 0;
+}
+
+function canvasClipping(rect, viewportRect){
+  return [
+    clippedCanvasEdge(rect.left, rect.right, viewportRect.left, viewportRect.right),
+    clippedCanvasEdge(rect.top, rect.bottom, viewportRect.top, viewportRect.bottom)
+  ];
+}
+
+function addCanvasFogRange(ranges, rect, viewportRect, [x, y]){
+  const horizontal = x < 0 ? 'left' : x > 0 ? 'right' : null;
+  const vertical = y < 0 ? 'top' : y > 0 ? 'bottom' : null;
   if(!horizontal && !vertical) return;
   let side = horizontal || vertical;
   if(horizontal && vertical){
@@ -6641,19 +6766,34 @@ function renderCanvasFog(ranges){
   }));
 }
 
+function sameCanvasRect(first, second){
+  return first && first.left === second.left && first.top === second.top &&
+    first.right === second.right && first.bottom === second.bottom;
+}
+
+function measureCanvasLocation(rect, reuse = false){
+  const root = tree.firstElementChild;
+  const revision = canvasLocationRevision;
+  if(reuse && lastCanvasScan?.root === root && lastCanvasScan.revision === revision &&
+    sameCanvasRect(lastCanvasScan.rect, rect)) return lastCanvasScan.location;
+  const location = findCanvasLocation(rect);
+  lastCanvasScan = {root, revision, rect, location};
+  return location;
+}
+
 function findCanvasLocation(viewportRect){
   const root = tree.firstElementChild;
   const scale = mainView.state.scale;
-  const intersects = rect => rect && rect.right > viewportRect.left && rect.left < viewportRect.right &&
-    rect.bottom > viewportRect.top && rect.top < viewportRect.bottom &&
-    rect.right > rect.left && rect.bottom > rect.top;
+  const isReadable = ([x, y]) => x === 0 && y === 0;
   const visibleHeader = node => {
     if(!node || node.isConnected === false || nodeDistance(nodeBudget.bounds(node, scale), viewportRect) !== 0) return null;
     return canvasHeaderRect(node);
   };
   if(lastVisibleCanvasRoot === root){
     const rect = visibleHeader(lastVisibleCanvasNode);
-    if(intersects(rect)) return {visible:true, node:lastVisibleCanvasNode, rect};
+    if(rect && isReadable(canvasClipping(rect, viewportRect))){
+      return {visible:true, node:lastVisibleCanvasNode, rect};
+    }
   }
   lastVisibleCanvasRoot = root;
   lastVisibleCanvasNode = null;
@@ -6667,7 +6807,8 @@ function findCanvasLocation(viewportRect){
     // Reading every offscreen header wakes skipped layout. Use the outer box
     // for distant rows and inspect the real header when it could be visible.
     const header = !virtualized || approximateDistance === 0 ? canvasHeaderRect(node) : null;
-    if(intersects(header)){
+    const clipping = header && canvasClipping(header, viewportRect);
+    if(clipping && isReadable(clipping)){
       lastVisibleCanvasNode = node;
       return {visible:true, node, rect:header};
     }
@@ -6675,7 +6816,7 @@ function findCanvasLocation(viewportRect){
       ? header : node.classList.contains('branch')
         ? {...rough, right:Math.min(rough.right, rough.left + 220 * scale)}
         : rough;
-    addCanvasFogRange(ranges, rect, viewportRect);
+    addCanvasFogRange(ranges, rect, viewportRect, clipping || canvasClipping(rect, viewportRect));
     const distance = Math.hypot(Math.max(viewportRect.left - rect.right, rect.left - viewportRect.right, 0),
       Math.max(viewportRect.top - rect.bottom, rect.top - viewportRect.bottom, 0));
     if(distance < best){
@@ -6716,7 +6857,8 @@ function restoreCanvasReadingLocation(doc, generation){
     revision === mainView.inputRevision() && focus === focusGeneration;
   const watch = (node, position) => {
     stopCanvasReadingHold();
-    const hold = {node, x:position.x, y:position.y, current};
+    const hold = {node, x:position.x, y:position.y, focus, current:() =>
+      activeDoc() === doc && revision === mainView.inputRevision() && hold.focus === focusGeneration};
     canvasReadingHold = hold;
     if(typeof IntersectionObserver === 'function'){
       hold.observer = new IntersectionObserver(() => {
@@ -7072,34 +7214,34 @@ function runMenuAction(action){
   }, error => showToast(t('桌面文件入口失败：') + error), runMenuAction);
   connecting = false;
   if(nativeRestore){
-    if(settings.lowMemoryMode){
-      const keys = new Set(docs.filter(doc => doc.path).map(docKey));
-      for(const file of nativeRestore.files){
-        const key = filePathKey(file.path);
-        if(keys.has(key)) continue;
-        keys.add(key);
-        const name = file.name || file.path.split(/[\\/]/).pop();
-        const doc = makeDoc(name, file.size, undefined, file.kind);
-        Object.assign(doc, {path:file.path, identity:key, unloaded:'restore', loadOrder:++loadSequence,
-          resumeSession:nativeRestore.sessions[key]});
-        docs.push(doc);
-      }
-      if(!activeDoc() && docs.length){
-        const lastKey = typeof nativeRestore.activeKey === 'string' && filePathKey(nativeRestore.activeKey);
-        const active = docs.find(doc => docKey(doc) === lastKey) || docs.at(-1);
-        await activateDoc(active.id);
-      }
-    }else{
-      await queueFiles(nativeRestore.files.filter(file => !restoredPaths.has(filePathKey(file.path))),
+    const keys = new Set(docs.filter(doc => doc.path).map(docKey));
+    for(const file of nativeRestore.files){
+      if(!settings.lowMemoryMode && !file.interrupted) continue;
+      const key = filePathKey(file.path);
+      if(keys.has(key)) continue;
+      keys.add(key);
+      const name = file.name || file.path.split(/[\\/]/).pop();
+      const doc = makeDoc(name, file.size, undefined, file.kind);
+      Object.assign(doc, {path:file.path, identity:key, unloaded:file.interrupted ? 'interrupted' : 'restore',
+        loadOrder:++loadSequence, resumeSession:nativeRestore.sessions[key]});
+      docs.push(doc);
+    }
+    if(!settings.lowMemoryMode){
+      await queueFiles(nativeRestore.files.filter(file => !file.interrupted && !restoredPaths.has(filePathKey(file.path))),
         nativeRestore.sessions, nativeRestore.activeKey);
     }
-    if(!activeDoc() && !selectedLoad && docs.length){
-      const active = docs.find(doc => docKey(doc) === nativeRestore.activeKey) || docs.at(-1);
-      await activateDoc(active.id);
+    if(!activeDoc() && !selectedLoad){
+      const available = docs.filter(doc => doc.unloaded !== 'interrupted');
+      const lastKey = typeof nativeRestore.activeKey === 'string' && filePathKey(nativeRestore.activeKey);
+      const active = available.find(doc => docKey(doc) === lastKey) || available.at(-1);
+      if(active) await activateDoc(active.id);
     }
     nativeRestore = null;
+    renderRail();
+    saveReopenCopy();
     const current = activeDoc();
     scheduleIndexVerification(current);
     for(const doc of docs) if(doc !== current) scheduleIndexVerification(doc);
   }
+  if(desktop) writeFileActivity();
 })().catch(error => showToast(t('启动失败：') + error));

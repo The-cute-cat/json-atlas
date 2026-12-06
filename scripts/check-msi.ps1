@@ -10,6 +10,14 @@ $database = $null
 $view = $null
 try {
   $msiPath = (Resolve-Path -LiteralPath $Path).Path
+  if ([IO.Path]::GetFileName($msiPath) -notmatch '_(en-US|zh-CN)\.msi$') {
+    throw 'The MSI filename must identify the installer language (en-US or zh-CN).'
+  }
+  $culture = [Globalization.CultureInfo]::GetCultureInfo($Matches[1])
+  $localeFile = Join-Path $PSScriptRoot "../src-tauri/windows/$($culture.Name).wxl"
+  [xml]$locale = Get-Content -LiteralPath $localeFile -Encoding utf8 -Raw
+  $strings = @{}
+  foreach ($entry in $locale.WixLocalization.String) { $strings[$entry.Id] = $entry.InnerText }
   $installer = New-Object -ComObject WindowsInstaller.Installer
   $database = $installer.OpenDatabase($msiPath, 0)
   $view = $database.OpenView('SELECT `Root`, `Key`, `Name`, `Value`, `Component_` FROM `Registry`')
@@ -95,9 +103,37 @@ try {
       [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($checkView)
     }
   }
-  $launch = @(Read-InstallerRows 'SELECT `Type`, `Y`, `Width`, `Text` FROM `Control` WHERE `Dialog_` = ''AtlasExitDialog'' AND `Control` = ''Launch''' 4)
-  if ($launch.Count -ne 1 -or $launch[0].Values[0] -ne 'PushButton' -or [int]$launch[0].Values[1] -ne 243 -or [int]$launch[0].Values[2] -lt 90 -or $launch[0].Values[3] -ne '启动 JSON Atlas') {
-    throw 'MSI exit dialog must use a localized launch button in the footer.'
+  $properties = @{}
+  foreach ($row in (Read-InstallerRows 'SELECT `Property`, `Value` FROM `Property`' 2)) {
+    $properties[$row.Values[0]] = $row.Values[1]
+  }
+  if ($properties.ProductLanguage -ne [string]$culture.LCID) {
+    throw "MSI product language does not match $($culture.Name)."
+  }
+  $upgrades = @(Read-InstallerRows 'SELECT `UpgradeCode`, `Language`, `Attributes` FROM `Upgrade`' 3)
+  if (!($upgrades | Where-Object {
+    $_.Values[0] -eq $properties.UpgradeCode -and !$_.Values[1] -and !([int]$_.Values[2] -band 2)
+  })) {
+    throw 'MSI must replace related installations regardless of their installer language.'
+  }
+  $dialog = @(Read-InstallerRows 'SELECT `Title` FROM `Dialog` WHERE `Dialog` = ''AtlasExitDialog''' 1)
+  if ($dialog.Count -ne 1 -or $dialog[0].Values[0] -cne $strings.AtlasExitTitle) {
+    throw 'MSI completion dialog title is not localized.'
+  }
+  $controls = @{}
+  foreach ($row in (Read-InstallerRows 'SELECT `Control`, `Type`, `Y`, `Width`, `Text` FROM `Control` WHERE `Dialog_` = ''AtlasExitDialog''' 5)) {
+    $controls[$row.Values[0]] = $row.Values
+  }
+  foreach ($control in @('Heading', 'Summary', 'Launch', 'Finish')) {
+    $expected = $strings["AtlasExit$control"]
+    if ($control -eq 'Heading') { $expected = '{\WixUI_Font_Bigger}' + $expected }
+    if (!$controls.ContainsKey($control) -or $controls[$control][4] -cne $expected) {
+      throw "MSI completion dialog control is not localized: $control"
+    }
+  }
+  $launch = $controls.Launch
+  if ($launch[1] -ne 'PushButton' -or [int]$launch[2] -ne 243 -or [int]$launch[3] -lt 90) {
+    throw 'MSI exit dialog must use a launch button in the footer.'
   }
   $events = @(Read-InstallerRows 'SELECT `Event`, `Argument`, `Ordering` FROM `ControlEvent` WHERE `Dialog_` = ''AtlasExitDialog'' AND `Control_` = ''Launch''' 3)
   if (!($events | Where-Object { $_.Values[0] -eq 'DoAction' -and $_.Values[1] -eq 'LaunchApplication' -and $_.Values[2] -eq '1' }) -or
@@ -110,7 +146,7 @@ try {
   if ($cleanup.Count -ne 1 -or $cleanup[0].Values[0] -ne 'Installed AND REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE') {
     throw 'Uninstall must clear data automatically while upgrades retain it.'
   }
-  Write-Output "MSI association, completion UI and uninstall cleanup checks passed: $msiPath"
+  Write-Output "MSI language, upgrade, associations, completion UI and uninstall cleanup checks passed: $msiPath"
 }
 finally {
   foreach ($item in @($view, $database, $installer)) {

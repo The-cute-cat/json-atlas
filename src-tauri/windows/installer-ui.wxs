@@ -8,17 +8,17 @@
     </DirectoryRef>
     <UI>
       <!-- Explicit launch button avoids the opaque checkbox background. -->
-      <Dialog Id="AtlasExitDialog" Width="370" Height="270" Title="JSON Atlas 安装程序">
+      <Dialog Id="AtlasExitDialog" Width="370" Height="270" Title="!(loc.AtlasExitTitle)">
         <Control Id="Background" Type="Bitmap" X="0" Y="0" Width="370" Height="234" Text="!(loc.ExitDialogBitmap)" TabSkip="yes" />
-        <Control Id="Heading" Type="Text" X="135" Y="28" Width="220" Height="45" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Bigger}JSON Atlas 安装向导已完成" />
-        <Control Id="Summary" Type="Text" X="135" Y="82" Width="220" Height="40" Transparent="yes" NoPrefix="yes" Text="单击“完成”关闭安装向导。" />
+        <Control Id="Heading" Type="Text" X="135" Y="28" Width="220" Height="45" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Bigger}!(loc.AtlasExitHeading)" />
+        <Control Id="Summary" Type="Text" X="135" Y="82" Width="220" Height="40" Transparent="yes" NoPrefix="yes" Text="!(loc.AtlasExitSummary)" />
         <Control Id="Divider" Type="Line" X="0" Y="234" Width="370" Height="0" />
-        <Control Id="Launch" Type="PushButton" X="188" Y="243" Width="98" Height="17" Text="启动 JSON Atlas">
+        <Control Id="Launch" Type="PushButton" X="188" Y="243" Width="98" Height="17" Text="!(loc.AtlasExitLaunch)">
           <Condition Action="hide">Installed</Condition>
           <Publish Event="DoAction" Value="LaunchApplication" Order="1">NOT Installed</Publish>
           <Publish Event="EndDialog" Value="Return" Order="2">1</Publish>
         </Control>
-        <Control Id="Finish" Type="PushButton" X="292" Y="243" Width="66" Height="17" Default="yes" Cancel="yes" Text="完成">
+        <Control Id="Finish" Type="PushButton" X="292" Y="243" Width="66" Height="17" Default="yes" Cancel="yes" Text="!(loc.AtlasExitFinish)">
           <Publish Event="EndDialog" Value="Return" Order="2">1</Publish>
         </Control>
       </Dialog>

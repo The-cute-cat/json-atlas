@@ -94,11 +94,14 @@ impl Entry {
         lease.lock_shared().map_err(err)?;
         Ok(lease)
     }
-    fn clean_abandoned(&self) {
+    fn clean_abandoned(&self, reusable: bool) {
         let _guard = MANIFEST_LOCK
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let current = self.read().map(|manifest| manifest.generation);
+        let current = reusable
+            .then(|| self.read())
+            .flatten()
+            .map(|manifest| manifest.generation);
         let Ok(entries) = self.0.read_dir() else {
             return;
         };
@@ -107,10 +110,18 @@ impl Entry {
             if path.extension().and_then(|value| value.to_str()) != Some("lease") {
                 continue;
             }
+            if !crate::cache_directory::managed_file(&file.file_name().to_string_lossy(), false) {
+                continue;
+            }
             let Some(key) = path.file_stem().and_then(|value| value.to_str()) else {
                 continue;
             };
             if !valid_generation(key) || current.as_deref() == Some(key) {
+                continue;
+            }
+            if !fs::symlink_metadata(&path)
+                .is_ok_and(|meta| meta.is_file() && !crate::cache_directory::is_redirected(&meta))
+            {
                 continue;
             }
             let Ok(lease) = OpenOptions::new().read(true).write(true).open(&path) else {
@@ -126,6 +137,34 @@ impl Entry {
     }
 }
 
+pub(crate) fn clean_interrupted(root: &Path) {
+    let plain_directory = |path: &Path| {
+        fs::symlink_metadata(path)
+            .is_ok_and(|meta| meta.is_dir() && !crate::cache_directory::is_redirected(&meta))
+    };
+    if !plain_directory(root) {
+        return;
+    }
+    Entry(root.to_owned()).clean_abandoned(false);
+    let retained = root.join("reopen-v1");
+    if !plain_directory(&retained) {
+        return;
+    }
+    if let Ok(sources) = retained.read_dir() {
+        for source in sources.flatten() {
+            let name = source.file_name();
+            let key = name.to_string_lossy();
+            let path = source.path();
+            if key.len() == 64
+                && key.bytes().all(|byte| byte.is_ascii_hexdigit())
+                && plain_directory(&path)
+            {
+                Entry(path).clean_abandoned(true);
+            }
+        }
+    }
+}
+
 fn valid_generation(key: &str) -> bool {
     !key.is_empty()
         && key.len() < 160
@@ -137,6 +176,7 @@ fn valid_generation(key: &str) -> bool {
 pub(super) struct Session {
     entry: Entry,
     generation: String,
+    reusable: bool,
     expected: Option<[u8; 32]>,
     confirmed: bool,
     cancel: Arc<AtomicBool>,
@@ -145,9 +185,11 @@ pub(super) struct Session {
 
 impl Session {
     pub(super) fn retained(&self) -> bool {
-        self.entry
-            .read()
-            .is_some_and(|manifest| manifest.generation == self.generation)
+        self.reusable
+            && self
+                .entry
+                .read()
+                .is_some_and(|manifest| manifest.generation == self.generation)
     }
     pub(super) fn keep_files(&mut self) -> bool {
         let _guard = MANIFEST_LOCK
@@ -332,7 +374,7 @@ pub(crate) fn open(
         None
     };
     if let Some(entry) = entry.as_ref() {
-        entry.clean_abandoned();
+        entry.clean_abandoned(true);
         if let Some(manifest) = entry.read() {
             let mut source = File::open(path).map_err(err)?;
             Indexed::check_source_prefix(&mut source)?;
@@ -362,6 +404,7 @@ pub(crate) fn open(
                         doc.cache = Some(Session {
                             entry: Entry(entry.0.clone()),
                             generation: manifest.generation,
+                            reusable: true,
                             expected: Some(manifest.hash),
                             confirmed: confirm,
                             cancel: Arc::new(AtomicBool::new(false)),
@@ -377,35 +420,33 @@ pub(crate) fn open(
                 }
             }
             if entry.discard(&manifest.generation) {
-                entry.clean_abandoned();
+                entry.clean_abandoned(true);
             }
         }
     }
-    let session = entry.and_then(|entry| {
-        let lease = entry.lease(generation).ok()?;
-        Some(Session {
-            entry,
-            generation: generation.to_owned(),
-            expected: None,
-            confirmed: false,
-            cancel: Arc::new(AtomicBool::new(false)),
-            lease: Some(lease),
-        })
-    });
-    let index = session.as_ref().map_or_else(
-        || dir.join(format!("{generation}.idx")),
-        |s| s.entry.index(generation),
-    );
+    let reusable = entry.is_some();
+    let entry = entry.unwrap_or_else(|| Entry(dir.to_owned()));
+    let lease = entry.lease(generation)?;
+    let index = entry.index(generation);
+    let session = Session {
+        entry,
+        generation: generation.to_owned(),
+        reusable,
+        expected: None,
+        confirmed: false,
+        cancel: Arc::new(AtomicBool::new(false)),
+        lease: Some(lease),
+    };
     let mut doc = Indexed::open(path, index, cancel, &|bytes| progress(Some(bytes)))?;
     let info = doc.info(wrap, strict)?;
-    doc.cache = session;
+    doc.cache = Some(session);
     Ok((doc, info))
 }
 
 pub(crate) fn cancel(doc: &Indexed, forget: bool) {
     if let Some(session) = doc.cache.as_ref() {
         session.cancel.store(true, Ordering::Release);
-        if forget {
+        if forget && session.reusable {
             session.entry.discard(&session.generation);
         }
     }
@@ -415,7 +456,7 @@ pub(crate) fn verify(doc: &Mutex<Indexed>) -> Result<bool> {
     // Keep the document lock available for pagination and search while hashing.
     let (path, mut manifest, expected, confirmed, cancel, sync) = {
         let doc = doc.lock().map_err(err)?;
-        let Some(session) = doc.cache.as_ref() else {
+        let Some(session) = doc.cache.as_ref().filter(|session| session.reusable) else {
             return Ok(true);
         };
         let mut sync = Vec::new();
@@ -547,7 +588,7 @@ mod tests {
             let (doc, _) = open(
                 self.path.to_str().unwrap(),
                 &self.dir,
-                generation,
+                &format!("123-456-{generation}"),
                 &AtomicBool::new(false),
                 &|bytes| {
                     if bytes.is_some() {
@@ -690,7 +731,7 @@ mod tests {
         assert!(verify(&Mutex::new(doc)).unwrap());
         let (doc, scanned) = fixture.open("always", false);
         assert!(scanned > 0);
-        assert!(doc.cache.is_none());
+        assert!(!doc.cache.as_ref().unwrap().reusable);
     }
 
     #[test]
@@ -735,6 +776,35 @@ mod tests {
             .set_modified(modified)
             .unwrap();
         assert_ne!(reopen("changed").index_path, saved);
+    }
+
+    #[test]
+    fn startup_cleanup_preserves_published_and_locked_indexes() {
+        let fixture = Fixture::new("json", "[1,2,3]");
+        let (mut building, _) = fixture.open("orphan-reusable", true);
+        let building_path = building.index_path.clone();
+        let (published, _) = fixture.open("published", true);
+        let published_path = published.index_path.clone();
+        assert!(verify(&Mutex::new(published)).unwrap());
+        let (locked, _) = fixture.open("locked-scratch", false);
+        let (mut orphan, _) = fixture.open("orphan-scratch", false);
+        let orphan_path = orphan.index_path.clone();
+        orphan.cache.take();
+        orphan.owned = false;
+        drop(orphan);
+        building.cache.take();
+        building.owned = false;
+        drop(building);
+        let unrelated = fixture.dir.join("notes.idx");
+        fs::write(&unrelated, b"keep").unwrap();
+        fs::write(unrelated.with_extension("lease"), b"keep").unwrap();
+
+        clean_interrupted(&fixture.dir);
+        assert!(published_path.exists());
+        assert!(locked.index_path.exists());
+        assert!(unrelated.exists());
+        assert!(!orphan_path.exists());
+        assert!(!building_path.exists());
     }
 
     #[test]

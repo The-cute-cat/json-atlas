@@ -39,7 +39,7 @@ export class NodeBudget {
     return this.warned;
   }
   reset() { this.observer?.disconnect(); this.warned = false; this.read = new WeakSet(); this.watched = new WeakSet(); }
-  async reclaim(viewport, { pause, current = () => true, beforeTrim } = {}) {
+  async reclaim(viewport, { pause, current = () => true, scale = 1, beforeTrim, afterTrim } = {}) {
     const nodes = [...this.root.querySelectorAll('.tree-node')];
     const before = nodes.length;
     const protectedNodes = new Set(), parents = new Map(), distances = new Map();
@@ -50,7 +50,7 @@ export class NodeBudget {
       let parent = node.parentElement;
       while (parent && parent !== this.root && !parent.classList.contains('tree-node')) parent = parent.parentElement;
       parents.set(node, parent === this.root ? null : parent);
-      const rect = this.bounds(node);
+      const rect = this.bounds(node, scale);
       const distance = nodeDistance(rect, viewport);
       distances.set(node, distance);
       if (distance <= 400) protectedNodes.add(node);
@@ -85,12 +85,17 @@ export class NodeBudget {
       groups.get(parent).add(node);
     }
     beforeTrim?.(anchor);
+    const pauseTrim = pause && (() => {
+      afterTrim?.();
+      return pause();
+    });
     let groupCount = 0;
     for (const [parent, children] of groups) {
       if (!current()) return null;
-      await parent._trimChildren(children, pause, current);
-      if (pause && ++groupCount % 8 === 0) await pause();
+      await parent._trimChildren(children, pauseTrim, current);
+      if (pauseTrim && ++groupCount % 8 === 0) await pauseTrim();
     }
+    afterTrim?.();
     if (!current()) return null;
     const after = this.count(); this.update(after);
     return { before, after, removed: before - after };

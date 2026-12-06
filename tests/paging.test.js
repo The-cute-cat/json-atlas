@@ -13,6 +13,14 @@ test.before(() => setLanguage('zh-CN'));
 class Element {
   children = [];
   attributes = {};
+  get previousElementSibling() {
+    const siblings = this.parentElement?.children;
+    return siblings?.[siblings.indexOf(this) - 1] ?? null;
+  }
+  get nextElementSibling() {
+    const siblings = this.parentElement?.children;
+    return siblings?.[siblings.indexOf(this) + 1] ?? null;
+  }
   appendChild(child) { this.children.push(child); child.parentElement = this; return child; }
   append(...children) { children.forEach(child => this.appendChild(child)); }
   replaceChildren(...children) { this.children = []; this.append(...children); }
@@ -126,6 +134,24 @@ test('trimmed object keys on the same original page are recreated rather than sk
   await node._trimChildren(new Set(container.children.slice(50)));
   await node._ensureChildren('key.75');
   assert.equal(items().length, 100); assert(items().some(item => item.key === 'key.75'));
+});
+
+test('resuming an interrupted trim counts a continuous range once and restores its first page', async () => {
+  const {node, container, items} = mount(new MemoryDataSource(Array.from({length:420}, (_, i) => i)));
+  await node._ensureChildren();
+  const original = [...container.children];
+  const hints = () => container.children.filter(child => child.className === 'trimmed-range');
+  let current = true;
+  await node._trimChildren(new Set(original.slice(200, 239)), async () => { current = false; }, () => current);
+  assert.equal(hints()[0].children[0].textContent, '已精简 32 项远处内容');
+  await node._trimChildren(new Set([...original.slice(232, 239), ...original.slice(240, 244)]));
+  assert.equal(hints().length, 2);
+  await node._trimChildren(new Set([original[199], original[239]]));
+  assert.equal(hints().length, 1);
+  assert.equal(hints()[0].children[0].textContent, '已精简 45 项远处内容');
+  hints()[0].children[1].onclick(event);
+  await settle();
+  assert.equal(items()[0].key, 100);
 });
 
 test('late responses cannot repopulate a collapsed branch, even if the source ignores abort', async () => {

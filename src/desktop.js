@@ -47,15 +47,16 @@ export const openReleasePage = () => invoke('open_release_page');
 export const saveDocumentCopy = (name, text, originalPath, protectedPaths = [], codeExtension) =>
   invokeDocument('save_document_copy', { name, text, originalPath, protectedPaths, codeExtension });
 export const saveNativeDocument = (path, text, expectedText) => invokeDocument('save_document', { path, text, expectedText });
-export async function guardEditedClose(hasChanges, prepareClose, saveSession, closeBlocked = () => false) {
+export async function guardEditedClose(hasChanges, prepareClose, saveSession, closeBlocked = () => false, finishClose = () => {}) {
   const window = getCurrentWebviewWindow();
   await window.onCloseRequested(async event => {
     if(closeBlocked()){ event.preventDefault(); return; }
     saveSession();
-    if (!hasChanges()) return;
+    if (!hasChanges()) { finishClose(); return; }
     event.preventDefault();
     if (await prepareClose()) {
       saveSession();
+      finishClose();
       await window.destroy();
     }
   });

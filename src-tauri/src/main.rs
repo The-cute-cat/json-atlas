@@ -526,6 +526,19 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             window::create(app)?;
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let gate = handle.state::<CacheGate>();
+                let _guard = gate.0.write().await;
+                if let Ok((config, default)) = cache_paths(&handle) {
+                    let _ = tauri::async_runtime::spawn_blocking(move || {
+                        if let Ok(dir) = cache_directory::location(&config, &default) {
+                            indexed::cache::clean_interrupted(&dir);
+                        }
+                    })
+                    .await;
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

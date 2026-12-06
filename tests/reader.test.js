@@ -40,6 +40,10 @@ class Element {
     }
   };
   get firstElementChild() { return this.children[0] || null; }
+  get previousElementSibling() {
+    const siblings = this.parentElement?.children;
+    return siblings?.[siblings.indexOf(this) - 1] || null;
+  }
   get nextElementSibling() {
     const siblings = this.parentElement?.children;
     return siblings?.[siblings.indexOf(this) + 1] || null;
@@ -131,15 +135,20 @@ function reader(storage = new Map(), native = {}) {
       removeItem: key => storage.delete(key)
     },
     requestAnimationFrame: callback => frames.push(callback),
-    setTimeout: (callback, delay) => delay === 0 ? setTimeout(callback, 0) : 1, clearTimeout() {},
+    setTimeout: (callback, delay) => [0, 80].includes(delay) ? setTimeout(callback, delay) : 1, clearTimeout() {},
     desktop: false, connectDesktop: async () => {}, updateWindowTitle() {}, updateWindowTheme() {},
     readResourceUsage: async () => ({}),
-    MAX_FILE_BYTES, MAX_RENDERED_CHILDREN, PAGE_SIZE, searchData, parseDocument, MemoryDataSource, sharedPageCache, normalizeThreshold, needsIndex, IndexTimeEstimate, AbortController, ViewportWindow, NodeBudget, nodeDistance,
+    MAX_FILE_BYTES, searchData, parseDocument, MemoryDataSource, sharedPageCache, normalizeThreshold, needsIndex, IndexTimeEstimate, AbortController, ViewportWindow, NodeBudget, nodeDistance,
+    pagingPageSize:PAGE_SIZE, pagingMaxChildren:MAX_RENDERED_CHILDREN,
     valueAt, replaceValue, editObjectTopic, parseEdit, serializeDocument, ideModel, renderIde, normalizeViewMode, parseIdeText, formatIdeText, ideTextLines, ideProjection, ideRawOffset, ideProjectedEdit, normalizeTheme, watchTheme,
     encodePath: encodeDataPath, normalizePath: normalizeDataPath, isHiddenDataPath, compileSearch,
     console, Blob, File, manifest, isMacPlatform, shortcutLabel, shortcutAction, shortcutAlternativeLabel, installTooltips, generateModel, highlightModelCode, ...native
   };
-  const api = runInNewContext(pagingSource + '\n' + source + `
+  const paging = `const {pagedChildren, discardPagedTree} = ((PAGE_SIZE, MAX_RENDERED_CHILDREN) => {
+    ${pagingSource}
+    return {pagedChildren, discardPagedTree};
+  })(pagingPageSize, pagingMaxChildren);\n`;
+  const api = runInNewContext(paging + source + `
     ;({ buildDoc, resolveDoc, activateDoc, collectSession, saveSession, expandByPaths, expandLevels, expandOne, positionFindPanel,
       beginNodeEdit, applyNodeEdit, applyIdeChange, toggleIdeFold, handleIdeInput, formatIde, openEditor, relabelArrayIndexes, searchTree, nodeContentText, closeDoc, loadFile, openPaths, showNodeLimit, collapseAll, updateVirtualization, saveCurrentDocument,
       openPastedText, selectCopyNode, releaseIdleDocuments, checkOpenFilePaths, searchEditorKeys, expandAll, syncCanvasLocation,
@@ -539,6 +548,31 @@ test('the desktop close prompt can save before exiting', async () => {
   assert.equal(await closing, true);
   assert.deepEqual(writes, [[doc.path, '{"edited":true}', '{}']]);
   assert.equal(doc.dirty, false);
+});
+
+test('desktop edits get a draft checkpoint even if the close handler never runs', async () => {
+  const storage = new Map();
+  let checkpoint;
+  const native = {
+    desktop:true, updateDocumentMenu(){}, guardEditedClose:async()=>{},
+    setTimeout: (callback, delay) => {
+      if(delay === 500) checkpoint = callback;
+      return delay === 0 ? setTimeout(callback, delay) : delay;
+    }
+  };
+  const {api} = reader(storage, native);
+  api.configure({viewMode:'ide'});
+  const doc = api.buildDoc('{"value":1}', 'crash-draft.json', 11);
+  doc.path = 'D:/crash-draft.json';
+  api.add(doc);
+  api.activateDoc(doc.id);
+  api.applyIdeChange('{"value":2}');
+  api.applyIdeChange('{"value":');
+  assert.equal(typeof checkpoint, 'function');
+  checkpoint();
+  const restarted = reader(storage, native);
+  assert.equal(restarted.api.state().doc.text, '{"value":');
+  assert.equal(restarted.api.state().doc.dirty, true);
 });
 
 test('failed draft caching leaves the desktop app and the unsaved document open', async () => {
@@ -1051,6 +1085,43 @@ test('low memory startup only opens the selected native file and restores other 
   assert.deepEqual(opened,[paths[1],paths[2],paths[1]]);
 });
 
+test('the startup page keeps an interrupted file paused across restarts until explicitly retried', async () => {
+  const path = 'D:/interrupted.json';
+  const opened = [];
+  const storage = new Map([
+    ['json-atlas_settings_v1', JSON.stringify({reopenLast:true})],
+    ['json-atlas_lastfile_v1', JSON.stringify({docs:[{path}], activeKey:path})],
+    ['json-atlas_file-activity_v1', JSON.stringify([path.toLowerCase()])]
+  ]);
+  const native = {
+    desktop:true, updateDocumentMenu(){}, guardEditedClose:async()=>{},
+    statNativeFile:async path => {
+      opened.push(path);
+      assert.deepEqual(JSON.parse(storage.get('json-atlas_file-activity_v1')), [path.toLowerCase()]);
+      return {path,name:'interrupted.json',size:70 * 1024 ** 2};
+    },
+    openIndexedFile:async ({path}) => new IndexedDataSource(async () => true, path, {
+      kind:'json', root:{type:'number',value:42,path:[],childCount:0}
+    })
+  };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const first = reader(storage, native);
+  await settle();
+  assert.equal(first.api.allDocs()[0].unloaded, 'interrupted');
+  assert.equal(storage.has('json-atlas_file-activity_v1'), false);
+
+  const reopened = reader(storage, native);
+  await settle();
+  assert.equal(opened.length, 0);
+  const retry = reopened.elements.get('interruptedLoadActions').firstElementChild;
+  assert.equal(retry.textContent, '重试载入 interrupted.json');
+  await retry.listeners.get('click')();
+  await reopened.flush();
+  assert.deepEqual(opened, [path]);
+  assert.equal(reopened.api.state().doc.path, path);
+  assert.equal(storage.has('json-atlas_file-activity_v1'), false);
+});
+
 test('new and selected files preempt restoration without losing pending files or stealing focus on completion', async () => {
   const paths = ['D:/first.json', 'D:/previous.json', 'D:/last.json'];
   const opened = [];
@@ -1307,6 +1378,57 @@ test('offscreen fog follows separated node projections and marks diagonal conten
   api.syncCanvasLocation();
   assert.equal(hints.hidden, true);
   assert.equal(reset.textContent, '重置视图');
+});
+
+test('a card barely visible at any edge still shows where to bring it back', () => {
+  const {api,elements} = reader();
+  const doc = api.buildDoc('42', 'clipped.json', 2);
+  api.add(doc);
+  api.activateDoc(doc.id);
+  elements.get('viewport').getBoundingClientRect = () =>
+    ({left:0,top:0,right:800,bottom:600,width:800,height:600});
+  const root = elements.get('tree').firstElementChild;
+  const reset = elements.get('resetViewBtn');
+  const hints = elements.get('canvasDirectionHints');
+  const fog = elements.get('canvasDirectionFog');
+  elements.get('zoomOutBtn').click();
+  const {scale} = api.state().view;
+  for(const [side, x, y, start, length] of [
+    ['left', -98, 210, '210px', '30px'],
+    ['right', 798, 210, '210px', '30px'],
+    ['top', 350, -28, '350px', '100px'],
+    ['bottom', 350, 598, '350px', '100px']
+  ]){
+    const initial = api.state().view;
+    let position = {x:350, y:285};
+    const bounds = () => {
+      const view = api.state().view;
+      const left = position.x + view.x - initial.x;
+      const top = position.y + view.y - initial.y;
+      return {left,top,right:left + 100,bottom:top + 30,width:100,height:30};
+    };
+    root.getBoundingClientRect = root.firstElementChild.getBoundingClientRect = bounds;
+    api.syncCanvasLocation();
+    assert.equal(hints.hidden, true);
+
+    position = {x,y};
+    api.syncCanvasLocation();
+    assert.equal(reset.textContent, '移回视图');
+    assert.equal(hints.hidden, false);
+    assert.deepEqual(fog.children.map(segment =>
+      [segment.dataset.side, segment.style['--fog-start'], segment.style['--fog-length']]), [[side,start,length]]);
+    reset.click();
+    assert.equal(api.state().view.scale, scale);
+    assert.equal(bounds().left, 350);
+    assert.equal(bounds().top, 285);
+    api.syncCanvasLocation();
+    assert.equal(hints.hidden, true);
+    assert.equal(reset.textContent, '重置视图');
+  }
+  const smallCard = () => ({left:10,top:590,right:30,bottom:600,width:20,height:10});
+  root.getBoundingClientRect = root.firstElementChild.getBoundingClientRect = smallCard;
+  api.syncCanvasLocation();
+  assert.equal(hints.hidden, true);
 });
 
 test('error panel orders compact secondary and primary actions without the full-width primary class', () => {
@@ -1577,6 +1699,18 @@ test('tree session restores the reading card ahead of other branches when layout
     assert.equal(restored.getBoundingClientRect().top, 160);
     lateShift = 5500;
     intersection.callback();
+    assert.equal(restored.getBoundingClientRect().top, 160);
+
+    viewport.listeners.get('pointerdown')({target:{closest:()=>null},pointerId:1,clientX:50,clientY:50});
+    viewport.listeners.get('pointermove')({clientX:50,clientY:50});
+    viewport.listeners.get('pointerup')();
+    const otherBranch = restarted.elements.get('tree').querySelectorAll('.tree-node')
+      .find(node => node.dataset.path === '$[0]');
+    const toggle = otherBranch.firstElementChild.children.find(child => child.classList.contains('toggle'));
+    toggle.listeners.get('click')({stopPropagation(){}});
+    lateShift = 6200;
+    intersection.callback();
+    assert.equal(intersection.disconnected, undefined);
     assert.equal(restored.getBoundingClientRect().top, 160);
 
     viewport.listeners.get('wheel')({preventDefault(){}, deltaX:0, deltaY:60});

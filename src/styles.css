@@ -126,6 +126,7 @@ button,input{font:inherit}
 .empty-actions #chooseBtn:hover{background:var(--hover)}
 :is(#chooseBtn,#sidebarOpenBtn,#openAnotherBtn):focus-visible{outline:2px solid var(--muted);outline-offset:2px}
 .empty-drop-hint{display:flex;align-items:center;gap:4px;margin-top:17px;font-size:11px;color:#9a9aa2}
+#interruptedLoadActions:not([hidden]){display:grid;gap:8px;margin-top:16px;max-width:100%;overflow-wrap:anywhere}
 .empty-drop-hint kbd{min-width:18px;padding:2px 4px;border:1px solid #dfdfe4;border-radius:4px;background:var(--card);color:#8d8d95;font:10px 'Segoe UI',sans-serif;box-shadow:0 1px 0 #e8e8ec}
 .workspace-status{
   grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px;
