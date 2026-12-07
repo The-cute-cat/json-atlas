@@ -55,15 +55,17 @@ function detectLanguage(localeSource) {
 
 // Translate the bundled shell before the reader creates user data or saves DOM references.
 export function initializeLanguage(document, storage, localeSource = globalThis.navigator) {
-  let preference;
-  try {
-    storage ??= globalThis.localStorage;
-    preference = storage.getItem(LANGUAGE_KEY);
-    if (preference !== 'en' && preference !== 'zh-CN') {
-      preference = detectLanguage(localeSource);
-      saveLanguage(preference, storage);
-    }
-  } catch { preference = detectLanguage(localeSource); }
+  let preference = document.querySelector?.('meta[name="json-atlas-host-language"]')?.getAttribute('content');
+  if (preference !== 'en' && preference !== 'zh-CN') {
+    try {
+      storage ??= globalThis.localStorage;
+      preference = storage.getItem(LANGUAGE_KEY);
+      if (preference !== 'en' && preference !== 'zh-CN') {
+        preference = detectLanguage(localeSource);
+        saveLanguage(preference, storage);
+      }
+    } catch { preference = detectLanguage(localeSource); }
+  }
   setLanguage(preference);
   document.documentElement.lang = language;
   if (language !== 'en') return;

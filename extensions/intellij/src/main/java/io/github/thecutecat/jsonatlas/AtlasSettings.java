@@ -27,8 +27,8 @@ public final class AtlasSettings implements SearchableConfigurable {
     static final Topic<Listener> CHANGED = Topic.create("JSON Atlas preview settings changed", Listener.class);
     private static final List<String> MENU_IDS = List.of("ctxCopyPath", "ctxExpandSubtree", "ctxCollapse",
         "ctxHideNode", "ctxViewFull", "ctxCopy");
-    private static final List<String> MENU_LABELS = List.of("Copy path", "Expand descendants", "Collapse descendants",
-        "Temporarily hide", "View full value", "Copy value");
+    private static final List<String> MENU_LABELS = List.of(AtlasLanguage.text("Copy path", "复制路径"), AtlasLanguage.text("Expand descendants", "展开子树"), AtlasLanguage.text("Collapse descendants", "收起子树"),
+        AtlasLanguage.text("Temporarily hide", "临时隐藏"), AtlasLanguage.text("View full value", "查看完整值"), AtlasLanguage.text("Copy value", "复制值"));
     private final Map<String, JComponent> fields = new LinkedHashMap<>();
     private JBTable table;
     private JPanel panel;
@@ -43,21 +43,21 @@ public final class AtlasSettings implements SearchableConfigurable {
     @Override
     public JComponent createComponent() {
         var form = FormBuilder.createFormBuilder();
-        choices(form, "theme", "Preview theme:", new Choice("system", "Follow IDE"), new Choice("light", "Light"), new Choice("dark", "Dark"));
-        checkbox(form, "legacyTreeLayout", "Use horizontal tree layout");
-        choices(form, "defaultLevels", "Default expansion levels:", 0, 1, 2, 3);
-        choices(form, "branchLineAction", "Double-click a branch line:", new Choice("jump", "Jump to parent"),
-            new Choice("collapse", "Jump and collapse"), new Choice("off", "Do nothing"));
-        checkbox(form, "nodeSelectionStyle", "Outline the selected node");
-        choices(form, "indexBase", "First displayed array index:", 0, 1);
-        checkbox(form, "underlineArrayIndexes", "Underline array indexes");
-        checkbox(form, "ignoreArrayIndexesOnHide", "Ignore indexes when temporarily hiding nodes");
-        checkbox(form, "limitValueHeight", "Limit the displayed height of long values");
-        choices(form, "valueMaxLines", "Maximum displayed value lines:", 6, 3, 10, 20);
-        checkbox(form, "jsonlWrapArray", "Show JSON Lines records as an array");
-        checkbox(form, "strictJsonl", "Reject JSON Lines containing invalid records or comments");
-        checkbox(form, "vimEditing", "Enable Vim-style shortcuts");
-        table = new JBTable(new DefaultTableModel(new String[]{"Node menu item", "Show"}, 0) {
+        choices(form, "theme", AtlasLanguage.text("Preview theme:", "预览主题"), new Choice("system", AtlasLanguage.text("Follow IDE", "跟随 IDE")), new Choice("light", AtlasLanguage.text("Light", "浅色")), new Choice("dark", AtlasLanguage.text("Dark", "深色")));
+        checkbox(form, "legacyTreeLayout", AtlasLanguage.text("Use horizontal tree layout", "使用横向树形布局"));
+        choices(form, "defaultLevels", AtlasLanguage.text("Default expansion levels:", "默认展开层数"), 0, 1, 2, 3);
+        choices(form, "branchLineAction", AtlasLanguage.text("Double-click a branch line:", "双击分支竖线"), new Choice("jump", AtlasLanguage.text("Jump to parent", "跳到父节点")),
+            new Choice("collapse", AtlasLanguage.text("Jump and collapse", "跳转并收起分支")), new Choice("off", AtlasLanguage.text("Do nothing", "无操作")));
+        checkbox(form, "nodeSelectionStyle", AtlasLanguage.text("Outline the selected node", "描边标记选中的节点"));
+        choices(form, "indexBase", AtlasLanguage.text("First displayed array index:", "数组下标起始值"), 0, 1);
+        checkbox(form, "underlineArrayIndexes", AtlasLanguage.text("Underline array indexes", "为数组下标添加下划线"));
+        checkbox(form, "ignoreArrayIndexesOnHide", AtlasLanguage.text("Ignore indexes when temporarily hiding nodes", "临时隐藏节点时忽略数组下标"));
+        checkbox(form, "limitValueHeight", AtlasLanguage.text("Limit the displayed height of long values", "限制长值的显示高度"));
+        choices(form, "valueMaxLines", AtlasLanguage.text("Maximum displayed value lines:", "值的最大显示行数"), 6, 3, 10, 20);
+        checkbox(form, "jsonlWrapArray", AtlasLanguage.text("Show JSON Lines records as an array", "将 JSON Lines 记录显示为数组"));
+        checkbox(form, "strictJsonl", AtlasLanguage.text("Reject JSON Lines containing invalid records or comments", "拒绝包含无效记录或注释的 JSON Lines"));
+        checkbox(form, "vimEditing", AtlasLanguage.text("Enable Vim-style shortcuts", "启用 Vim 风格快捷键"));
+        table = new JBTable(new DefaultTableModel(new String[]{AtlasLanguage.text("Node menu item", "节点菜单项"), AtlasLanguage.text("Show", "显示")}, 0) {
             @Override public Class<?> getColumnClass(int column) { return column == 1 ? Boolean.class : String.class; }
             @Override public boolean isCellEditable(int row, int column) { return column == 1; }
         });
@@ -65,11 +65,11 @@ public final class AtlasSettings implements SearchableConfigurable {
         table.setPreferredScrollableViewportSize(new java.awt.Dimension(300, 110));
         var buttons = new JPanel();
         for (int delta : new int[]{-1, 1}) {
-            var move = new JButton(delta < 0 ? "Move Up" : "Move Down");
+            var move = new JButton(delta < 0 ? AtlasLanguage.text("Move Up", "上移") : AtlasLanguage.text("Move Down", "下移"));
             move.addActionListener(event -> moveRow(delta));
             buttons.add(move);
         }
-        form.addLabeledComponent("Node menu:", new JBScrollPane(table)).addComponent(buttons);
+        form.addLabeledComponent(AtlasLanguage.text("Node menu:", "节点菜单"), new JBScrollPane(table)).addComponent(buttons);
         panel = form.addComponentFillVertically(new JPanel(), 0).getPanel();
         return panel;
     }

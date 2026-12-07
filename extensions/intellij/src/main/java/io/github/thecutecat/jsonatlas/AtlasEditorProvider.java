@@ -76,7 +76,7 @@ public final class AtlasEditorProvider implements FileEditorProvider, DumbAware 
 
         private JComponent createComponent(Project project) {
             if (!JBCefApp.isSupported()) {
-                return new JBLabel("The IDE's embedded browser (JCEF) is unavailable.", SwingConstants.CENTER);
+                return new JBLabel(AtlasLanguage.text("The IDE's embedded browser (JCEF) is unavailable.", "IDE 的内嵌浏览器（JCEF）不可用。"), SwingConstants.CENTER);
             }
             try {
                 var preview = new PreviewBrowser(project, file.source.toNioPath());
@@ -84,7 +84,7 @@ public final class AtlasEditorProvider implements FileEditorProvider, DumbAware 
                 return preview.component();
             } catch (Exception error) {
                 LOG.warn("Could not open JSON Atlas preview", error);
-                return new JBLabel("Could not open this file in JSON Atlas.", SwingConstants.CENTER);
+                return new JBLabel(AtlasLanguage.text("Could not open this file in JSON Atlas.", "无法在 JSON Atlas 中打开此文件。"), SwingConstants.CENTER);
             }
         }
 

@@ -1,5 +1,7 @@
 package io.github.thecutecat.jsonatlas;
 
+import com.intellij.ide.ui.LafManager;
+import com.intellij.ide.ui.LafManagerListener;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.ide.CopyPasteManager;
@@ -51,14 +53,19 @@ final class PreviewBrowser implements Disposable {
             Disposer.register(browser, settings);
             ready.addHandler(ignored -> {
                 if (reading.compareAndSet(false, true)) {
+                    sendTheme(LafManager.getInstance());
                     ApplicationManager.getApplication().executeOnPooledThread(() -> sendFile(path));
                 }
                 return new JBCefJSQuery.Response("ok");
             });
             copy.addHandler(PreviewBrowser::copyText);
             var app = ApplicationManager.getApplication();
-            app.getMessageBus().connect(this).subscribe(AtlasSettings.CHANGED, () -> {
+            var connection = app.getMessageBus().connect(this);
+            connection.subscribe(AtlasSettings.CHANGED, () -> {
                 if (reading.get()) sendSettings();
+            });
+            connection.subscribe(LafManagerListener.TOPIC, manager -> {
+                if (reading.get()) sendTheme(manager);
             });
             settings.addHandler(ignored -> {
                 app.invokeLater(() -> {
@@ -72,12 +79,13 @@ final class PreviewBrowser implements Disposable {
             String nonce = UUID.randomUUID().toString();
             String policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
                 + "script-src 'nonce-" + nonce + "'; worker-src data:; img-src data:; style-src 'unsafe-inline';\">";
-            bridge = bridge.replace("__HOST_THEME__", JBColor.isBright() ? "light" : "dark")
+            bridge = bridge.replace("__HOST_THEME__", theme(LafManager.getInstance()))
                 .replace("__READY_QUERY__", ready.inject("'ready'"))
                 .replace("__COPY_QUERY__", copy.inject("event.text", "copied", "failed"))
                 .replace("__SETTINGS_QUERY__", settings.inject("'openSettings'"));
             String script = "<script nonce=\"" + nonce + "\">" + bridge + "</script>";
-            browser.loadHTML(html.replace("<head>", "<head>" + policy + script)
+            String locale = "<meta name=\"json-atlas-host-language\" content=\"" + AtlasLanguage.tag() + "\">";
+            browser.loadHTML(html.replace("<head>", "<head>" + policy + locale + script)
                 .replace("<script type=\"module\">", "<script type=\"module\" nonce=\"" + nonce + "\">"), PAGE);
         } catch (RuntimeException error) {
             Disposer.dispose(this);
@@ -126,11 +134,11 @@ final class PreviewBrowser implements Disposable {
             if (closed) return;
             sendSettings();
             if (!Files.isRegularFile(path)) {
-                sendError("Could not read this local file.");
+                sendError(AtlasLanguage.text("Could not read this local file.", "无法读取此本地文件。"));
                 return;
             }
             if (Files.size(path) > MAX_BYTES) {
-                sendError("This preview supports files up to 32 MiB.");
+                sendError(AtlasLanguage.text("This preview supports files up to 32 MiB.", "此预览支持最大 32 MiB 的文件。"));
                 return;
             }
             byte[] bytes;
@@ -138,7 +146,7 @@ final class PreviewBrowser implements Disposable {
                 bytes = input.readNBytes(MAX_BYTES + 1);
             }
             if (bytes.length > MAX_BYTES) {
-                sendError("This preview supports files up to 32 MiB.");
+                sendError(AtlasLanguage.text("This preview supports files up to 32 MiB.", "此预览支持最大 32 MiB 的文件。"));
                 return;
             }
             var encoder = Base64.getEncoder();
@@ -150,7 +158,7 @@ final class PreviewBrowser implements Disposable {
             }
             execute("window.jsonAtlasReceive.end()");
         } catch (IOException | RuntimeException error) {
-            sendError("Could not read this local file.");
+            sendError(AtlasLanguage.text("Could not read this local file.", "无法读取此本地文件。"));
         }
     }
 
@@ -159,8 +167,18 @@ final class PreviewBrowser implements Disposable {
         execute("window.jsonAtlasReceive.settings('" + encoded + "')");
     }
 
+    private static String theme(LafManager manager) {
+        var current = manager.getCurrentUIThemeLookAndFeel();
+        boolean dark = current != null ? current.isDark() : !JBColor.isBright();
+        return dark ? "dark" : "light";
+    }
+
+    private void sendTheme(LafManager manager) {
+        execute("window.jsonAtlasReceive.theme('" + theme(manager) + "')");
+    }
+
     private void sendError(String text) {
-        execute("window.jsonAtlasReceive.error('" + text + "')");
+        execute("window.jsonAtlasReceive.error(" + new com.google.gson.JsonPrimitive(text) + ")");
     }
 
     private void execute(String script) {

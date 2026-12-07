@@ -3,6 +3,9 @@
   const decode = text => Uint8Array.from(atob(text), char => char.charCodeAt(0));
   const post = message => window.postMessage(message, '*');
   window.jsonAtlasReceive = {
+    theme(value) {
+      post({type:'theme', value});
+    },
     settings(encoded) {
       post({type:'settings', value:new TextDecoder().decode(decode(encoded))});
     },

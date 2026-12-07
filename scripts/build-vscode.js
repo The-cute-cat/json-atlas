@@ -5,7 +5,7 @@ const extension = new URL('extensions/vscode/', workspace);
 const output = new URL('dist/vscode/', workspace);
 
 await Promise.all([
-  ...['package.json', 'extension.cjs', 'README.md', 'CHANGELOG.md'].map(file =>
+  ...['package.json', 'package.nls.json', 'package.nls.zh-cn.json', 'extension.cjs', 'README.md', 'CHANGELOG.md'].map(file =>
     copyFile(new URL(file, extension), new URL(file, output))),
   copyFile(new URL('LICENSE', workspace), new URL('LICENSE', output)),
   copyFile(new URL('assets/app-icon.png', workspace), new URL('icon.png', output))

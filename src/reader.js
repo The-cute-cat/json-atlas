@@ -83,6 +83,7 @@ function updateIdeScope(){
 }
 const macPlatform = isMacPlatform(navigator);
 const embeddedPreview = window.jsonAtlasPreviewHost;
+let embeddedTheme = embeddedPreview?.theme;
 const previewHost = embeddedPreview ?? window.acquireVsCodeApi?.();
 const clipboardReplies = new Map();
 let clipboardRequest = 0;
@@ -3483,7 +3484,7 @@ settings.branchLineAction = normalizeBranchLineAction(settings.branchLineAction)
 const applyTheme = watchTheme(document.documentElement, window.matchMedia?.('(prefers-color-scheme: dark)'), settings.theme,
   (resolved, preference) => updateWindowTheme(preference, resolved));
 function applyReadingTheme(){
-  const hostTheme = embeddedPreview?.theme ??
+  const hostTheme = embeddedTheme ??
     (previewHost && document.body.matches('.vscode-dark,.vscode-high-contrast:not(.vscode-high-contrast-light)') ? 'dark' : 'light');
   applyTheme(previewHost && settings.theme === 'system' ? hostTheme : settings.theme);
 }
@@ -7155,6 +7156,9 @@ if(previewHost){
       else status.textContent = t('无法预览文件。');
     }else if(data?.type === 'settings'){
       restorePreviewSettings(data.value);
+    }else if(embeddedPreview && data?.type === 'theme' && (data.value === 'light' || data.value === 'dark')){
+      embeddedTheme = data.value;
+      applyReadingTheme();
     }else if(data?.type === 'error'){
       status.textContent = data.text;
       status.hidden = false;

@@ -10,12 +10,13 @@ const maxBytes = 32 * 1024 ** 2;
 const settingsKey = 'previewSettings';
 const settingNames = Object.keys(schema).map(key => key.slice('jsonAtlas.'.length));
 const localFile = uri => uri?.scheme === 'file' && supported.test(uri.path);
-const message = (english, chinese) => /^zh\b/i.test(vscode.env.language) ? chinese : english;
+const hostLanguage = () => /^zh(?:-hans(?:-[a-z]{2})?|-(?:cn|sg))?$/i.test(vscode.env.language) ? 'zh-CN' : 'en';
+const message = (english, chinese) => hostLanguage() === 'zh-CN' ? chinese : english;
 
 function renderPreview(html) {
   const nonce = randomBytes(18).toString('base64');
   const policy = `default-src 'none'; script-src 'nonce-${nonce}'; worker-src data:; img-src data:; style-src 'unsafe-inline';`;
-  return html.replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="${policy}">`)
+  return html.replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="json-atlas-host-language" content="${hostLanguage()}">`)
     .replace('<script type="module">', `<script type="module" nonce="${nonce}">`);
 }
 

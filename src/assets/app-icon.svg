@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 512 512">
+  <title>JSON Atlas</title>
+  <defs>
+    <linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="127" y1="49" x2="391" y2="451">
+      <stop stop-color="#9cfcff"/>
+      <stop offset=".2" stop-color="#5fe8ff"/>
+      <stop offset=".48" stop-color="#2dbfff"/>
+      <stop offset=".75" stop-color="#0879fc"/>
+      <stop offset="1" stop-color="#0866f3"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".72" y2="1">
+      <stop stop-color="#faffff"/>
+      <stop offset=".3" stop-color="#73f7ff"/>
+      <stop offset=".63" stop-color="#17a5ef"/>
+      <stop offset="1" stop-color="#003ea6"/>
+    </linearGradient>
+    <linearGradient id="sheen" x2=".82" y2="1">
+      <stop stop-color="#deffff" stop-opacity=".74"/>
+      <stop offset=".47" stop-color="#6feaff" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#35a1ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="left-wave" x2=".75" y2="1">
+      <stop stop-color="#b3feff" stop-opacity=".8"/>
+      <stop offset=".6" stop-color="#59ddff" stop-opacity=".48"/>
+      <stop offset="1" stop-color="#44b6ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="inner-rim" x2=".38" y2="1">
+      <stop stop-color="#d4ffff" stop-opacity=".84"/>
+      <stop offset=".47" stop-color="#a1f8ff" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#64adff" stop-opacity=".58"/>
+    </linearGradient>
+    <linearGradient id="glint" x1="1" y1="0" x2="0" y2="0">
+      <stop stop-color="#d5ffff" stop-opacity=".88"/>
+      <stop offset="1" stop-color="#b4fdff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="right-wave" x2=".5" y2="1">
+      <stop stop-color="#72d1ff" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#3193ff" stop-opacity=".26"/>
+    </linearGradient>
+    <linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="169" y1="117" x2="360" y2="418">
+      <stop stop-color="#fff"/>
+      <stop offset=".43" stop-color="#f5faff"/>
+      <stop offset="1" stop-color="#deeeff"/>
+    </linearGradient>
+    <linearGradient id="paper-edge" x2=".28" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".57" stop-color="#e0f3ff"/>
+      <stop offset="1" stop-color="#99c6fc"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="321" y1="140" x2="369" y2="113">
+      <stop stop-color="#f5feff"/>
+      <stop offset=".49" stop-color="#d6f7ff"/>
+      <stop offset="1" stop-color="#a6e4ff"/>
+    </linearGradient>
+    <linearGradient id="brace" x2=".46" y2="1">
+      <stop stop-color="#49aaff"/>
+      <stop offset=".47" stop-color="#1b87ff"/>
+      <stop offset="1" stop-color="#006bf9"/>
+    </linearGradient>
+    <linearGradient id="pink" x2=".24" y2="1">
+      <stop stop-color="#ffbdd8"/>
+      <stop offset="1" stop-color="#ff8db5"/>
+    </linearGradient>
+    <linearGradient id="cyan" x2=".24" y2="1">
+      <stop stop-color="#77f3ff"/>
+      <stop offset="1" stop-color="#16c5f1"/>
+    </linearGradient>
+    <linearGradient id="blue" x2=".24" y2="1">
+      <stop stop-color="#6ab7ff"/>
+      <stop offset="1" stop-color="#2786f7"/>
+    </linearGradient>
+    <filter id="blur-2"><feGaussianBlur stdDeviation="2"/></filter>
+    <filter id="blur-5"><feGaussianBlur stdDeviation="5"/></filter>
+    <filter id="blur-9"><feGaussianBlur stdDeviation="9"/></filter>
+    <path id="tile-shape" d="M137 28H372C429 28 476 74 481 129V365C480 421 433 469 377 474H133C75 473 29 426 27 369V139C27 78 75 31 137 28Z"/>
+    <clipPath id="tile-clip"><use href="#tile-shape"/></clipPath>
+    <path id="sheet" d="M155 100 278 83C302 80 317 81 333 96L397 151C414 165 419 180 421 202L428 340C430 384 414 415 378 424C367 427 353 427 338 426L158 415C122 413 100 391 100 353V160C100 128 120 106 155 100Z"/>
+    <clipPath id="sheet-clip"><use href="#sheet"/></clipPath>
+    <path id="braces" d="M177 187C162 187 156 196 156 211V228C156 242 149 248 138 254C150 260 156 269 156 281V301C156 320 164 328 177 329M357 216C369 216 375 225 375 238V252C375 264 382 272 391 278C380 284 375 293 375 306V322C375 335 370 342 357 345"/>
+  </defs>
+  <!-- Glossy blue tile -->
+  <g transform="translate(7 6) scale(.974 .982)">
+    <use href="#tile-shape" transform="translate(0 2)" fill="#033874" opacity=".57" filter="url(#blur-2)"/>
+    <use href="#tile-shape" fill="url(#tile)"/>
+    <g clip-path="url(#tile-clip)">
+      <path d="M24 154C50 113 103 89 166 83C242 77 307 119 371 88C420 65 455 84 481 132L491 27H24Z" fill="url(#sheen)" filter="url(#blur-2)"/>
+      <path d="M42 285C42 228 85 183 129 179C170 175 207 219 207 272C207 330 174 371 128 373C78 375 42 337 42 285Z" fill="url(#left-wave)" filter="url(#blur-2)"/>
+      <path d="M170 478C244 428 325 345 390 274C422 239 444 251 461 280C477 307 489 336 484 378C474 439 430 479 370 480Z" fill="url(#right-wave)" filter="url(#blur-2)"/>
+      <ellipse cx="73" cy="101" rx="36" ry="13" transform="rotate(-46 73 101)" fill="url(#glint)" filter="url(#blur-2)"/>
+      <use href="#tile-shape" transform="translate(9 9) scale(.965)" fill="none" stroke="url(#inner-rim)" stroke-width="5" filter="url(#blur-2)"/>
+    </g>
+    <use href="#tile-shape" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  </g>
+  <!-- Folded sheet and its raised edge -->
+  <use href="#sheet" transform="translate(-1 11)" fill="#0248be" opacity=".62" filter="url(#blur-9)"/>
+  <use href="#sheet" fill="url(#paper-edge)" stroke="#b1dbff" stroke-width="1.5"/>
+  <g clip-path="url(#sheet-clip)">
+    <use href="#sheet" transform="translate(4 -6) scale(.982 1)" fill="url(#paper)"/>
+    <path d="M119 169V349C119 371 127 390 159 396L341 410C389 414 408 399 415 367" fill="none" stroke="#f8fcff" stroke-width="4" opacity=".47" filter="url(#blur-5)"/>
+    <path d="M311 82C317 106 315 132 329 154C345 177 389 171 417 184L408 148Z" fill="#809fe1" opacity=".46" filter="url(#blur-9)"/>
+    <path d="M304 83C319 84 329 92 343 105L396 151C405 159 410 166 413 174C405 165 395 160 382 160L360 159C337 158 327 146 325 127L325 110C325 97 317 89 304 83Z" fill="url(#fold)" stroke="#e9fbff" stroke-width="2"/>
+  </g>
+  <!-- JSON braces and tree -->
+  <use href="#braces" transform="translate(0 3)" fill="none" stroke="#2278dd" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" opacity=".22" filter="url(#blur-5)"/>
+  <use href="#braces" fill="none" stroke="url(#brace)" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M218 202H208Q196 202 196 213V259Q196 271 207 271H240M216 271V316Q216 328 227 328H252" fill="none" stroke="#abc3df" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <g opacity=".26" filter="url(#blur-5)">
+    <circle cx="218" cy="203" r="15" fill="#fd80b3"/>
+    <circle cx="239" cy="274" r="15" fill="#20c8f0"/>
+    <circle cx="253" cy="332" r="14" fill="#1b83fa"/>
+  </g>
+  <circle cx="218" cy="200" r="14" fill="url(#pink)"/>
+  <circle cx="239" cy="271" r="14" fill="url(#cyan)"/>
+  <circle cx="253" cy="329" r="13" fill="url(#blue)"/>
+  <rect x="241" y="177" width="76" height="19" rx="7" fill="url(#pink)"/>
+  <rect x="241" y="204" width="75" height="14" rx="6" fill="#ccd3f1"/>
+  <rect x="241" y="225" width="47" height="12" rx="5" fill="#c6d6f0"/>
+  <rect x="262" y="251" width="75" height="18" rx="7" fill="url(#cyan)"/>
+  <rect x="262" y="278" width="55" height="14" rx="6" fill="#b7d1ef"/>
+  <rect x="274" y="307" width="62" height="17" rx="6.5" fill="#98cafe"/>
+  <rect x="274" y="331" width="47" height="14" rx="6" fill="#aac8ee"/>
+  <rect x="274" y="352" width="54" height="14" rx="6" fill="#9bbfee"/>
+</svg>

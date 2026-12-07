@@ -102,3 +102,17 @@ test('first launch uses the first supported system language and saves it for lat
     setLanguage('en');
   }
 });
+
+test('IDE display language takes precedence over browser settings and system language', () => {
+  const document = {
+    documentElement: {},
+    querySelector: () => ({ getAttribute: () => 'zh-CN' })
+  };
+  try {
+    initializeLanguage(document, { getItem: () => 'en' }, { language: 'en-US' });
+    assert.equal(document.documentElement.lang, 'zh-CN');
+    assert.equal(t('展开全部'), '展开全部');
+  } finally {
+    setLanguage('en');
+  }
+});

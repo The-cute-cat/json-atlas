@@ -56,6 +56,10 @@ test('VS Code preview opens beside the source, bounds file reads, and acknowledg
   }});
   await command(uri);
   assert.deepEqual(calls.shift(), ['vscode.openWith', uri, 'jsonAtlas.preview', -2]);
+  assert.equal(manifest.contributes.menus['editor/title/context'][0].command, 'jsonAtlas.openPreview');
+  const tabUri = {scheme:'file', path:'/another.json', fsPath:'/another.json'};
+  await command(tabUri, {groupId:1,editorIndex:2});
+  assert.deepEqual(calls.shift(), ['vscode.openWith', tabUri, 'jsonAtlas.preview', -2]);
   const doc = provider.openCustomDocument(uri);
   const webview = {
     onDidReceiveMessage(fn){ receive = fn; return {dispose(){}}; },
@@ -63,6 +67,11 @@ test('VS Code preview opens beside the source, bounds file reads, and acknowledg
   };
   await provider.resolveCustomEditor(doc, {webview, onDidDispose(){}}, {});
   assert.match(webview.html, /default-src 'none'; script-src 'nonce-([^']+)'.*<script type="module" nonce="\1">/);
+  assert.match(webview.html, /name="json-atlas-host-language" content="en"/);
+  vscode.env.language = 'zh-cn';
+  await provider.resolveCustomEditor(doc, {webview, onDidDispose(){}}, {});
+  assert.match(webview.html, /name="json-atlas-host-language" content="zh-CN"/);
+  vscode.env.language = 'en';
 
   statSize = 32 * 1024 ** 2 + 1;
   await receive({type:'ready'});

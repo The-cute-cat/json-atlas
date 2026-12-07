@@ -156,17 +156,26 @@ function reader(storage = new Map(), native = {}) {
       add: doc => docs.push(doc), configure: value => Object.assign(settings, value),
       setTemplate: value => { template = value; }, template: () => template,
       state: () => ({ activeDocId, currentRootLabel, doc: activeDoc(), view: { ...mainView.state } }) });`, context);
-  return { api, elements, storage, keyListeners, window: context.window, setToolbarBottom: value => {toolbarBottom=value;}, flush: async () => { while (frames.length) await frames.shift()(); } };
+  return { api, document, elements, storage, keyListeners, window: context.window, setToolbarBottom: value => {toolbarBottom=value;}, flush: async () => { while (frames.length) await frames.shift()(); } };
 }
 
 test('embedded previews apply live IDE preferences and delegate opening settings', async () => {
   const messages = [];
   const windowListeners = new Map();
-  const {api, elements} = reader(new Map(), {
+  const {api, document, elements} = reader(new Map(), {
     window:{innerWidth:1440, innerHeight:900, addEventListener:(type, handler) => windowListeners.set(type, handler),
       jsonAtlasPreviewHost:{theme:'dark',postMessage:message => messages.push(message)}}
   });
   assert.equal(messages[0].type, 'ready');
+  const receive = windowListeners.get('message');
+  assert.equal(document.documentElement.dataset.theme, 'dark');
+  await receive({data:{type:'theme',value:'light'}});
+  assert.equal(document.documentElement.dataset.theme, 'light');
+  await receive({data:{type:'settings',value:'{"theme":"dark"}'}});
+  await receive({data:{type:'theme',value:'light'}});
+  assert.equal(document.documentElement.dataset.theme, 'dark');
+  await receive({data:{type:'settings',value:'{"theme":"system"}'}});
+  assert.equal(document.documentElement.dataset.theme, 'light');
   await windowListeners.get('message')({data:{type:'settings',value:'{"indexBase":1,"strictJsonl":true}'}});
   const doc = api.buildDoc('{"value":42}\ninvalid\n', 'sample.jsonl', 21);
   api.add(doc);
