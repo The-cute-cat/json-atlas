@@ -16,7 +16,6 @@ on:
       - 'package-lock.json'
       - 'scripts/build-single-file.js'
       - 'scripts/build-site.js'
-      - 'tests/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -33,6 +32,8 @@ jobs:
   build:
     name: 构建落地页与试用页
     runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -62,6 +63,7 @@ jobs:
     name: 部署到 GitHub Pages
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

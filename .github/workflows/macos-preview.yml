@@ -1,28 +1,22 @@
 name: macOS Apple Silicon Preview
 
 on:
-  workflow_dispatch:
   push:
-    branches: [main, 'macos-preview']
-    paths:
-      - '.github/workflows/macos-preview.yml'
-      - 'index.html'
-      - 'examples/**'
-      - 'public/**'
-      - 'src/**'
-      - 'src-tauri/**'
-      - 'tests/**'
-      - 'scripts/**'
-      - 'package*.json'
-      - 'rust-toolchain.toml'
-      - 'vite.config.*'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '已有正式版或预发布标签，用于补建测试包'
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: macos-preview-${{ github.ref }}
-  cancel-in-progress: true
+  group: macos-preview-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   preview:
@@ -34,10 +28,18 @@ jobs:
       RUSTUP_TOOLCHAIN: stable-aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 26
           cache: npm
+
+      - name: 校验发布版本
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: node scripts/check-release.js
 
       - name: 准备 Rust 工具链
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy

@@ -62,7 +62,7 @@ npm run desktop:dev
 npm run desktop:build -- --target aarch64-apple-darwin -- --locked
 ```
 
-DMG 输出到 `src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/`。GitHub Actions 的 **macOS Apple Silicon Preview** 工作流也会运行 Rust 回归测试、检查 DMG 和应用签名，并上传测试包作为运行产物，保留 14 天。测试包使用临时签名，不上传到 Releases。
+DMG 输出到 `src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/`。推送正式版或预发布版标签时，GitHub Actions 的 **macOS Apple Silicon Preview** 工作流会校验版本、运行 Rust 回归测试、检查 DMG 和应用签名，再将测试包上传为运行产物，保留 14 天。测试包使用临时签名，通过 Actions 的 Artifacts 下载。产物过期后，可在该工作流的 **Run workflow** 中输入已有且支持 macOS 的发布标签重新构建。
 
 在真实 Mac 上验收：从 DMG 安装并启动；用 Finder 的「打开方式」分别在应用未运行和已运行时打开 JSON / JSONL（含中文、空格和 `#` 的文件名）；检查拖放、搜索、大文件翻页、`⌘O` / `⌘S`、另存为与未保存时退出。切换文件和视图并修改文档，核对菜单中的「保存」「撤销修改」随状态启用或禁用；在树形视图检查 `⌘C` 复制节点，在 IDE 中检查 `⌘Z` 撤销文档，再在搜索框验证剪切、复制、粘贴、全选及文本撤销。只使用测试文件做写回验证，并记录实际验收的 macOS 版本。
 
@@ -124,12 +124,16 @@ node scripts/check-release.js
 
 提交版本改动后，在该提交上创建并推送标签。也可以在 GitHub Actions 的 **Release** 工作流手动选择已有标签。
 
+打标签前可手动运行 **CI** 并勾选「额外构建并校验 Windows 安装包」，检查当前选定提交的 NSIS 和两个语言的 MSI。预检使用当前版本的三段数字生成安装包，方便在预发布阶段验证 WiX 配置。
+
 | 标签 | GitHub Release | Windows 产物 |
 | --- | --- | --- |
 | `vX.Y.Z-alpha.N`、`vX.Y.Z-beta.N`、`vX.Y.Z-rc.N` | 预发布草稿 | NSIS 安装包、免安装 ZIP |
 | `vX.Y.Z` | 正式版草稿 | NSIS 安装包、MSI 安装包、免安装 ZIP |
 
 标签包含插件源码时，**Release** 工作流还会构建并上传 `json-atlas-<插件版本>.vsix` 与 `json-atlas-intellij-<插件版本>.zip` 到同一个草稿。插件版本取自各自的构建配置，可以与桌面应用标签不同。重跑早期标签时，仅构建该标签包含的产物。
+
+Windows 安装包与 IDE 插件并行构建，两个任务都成功后才会附加插件。如果插件构建失败，Windows 草稿仍可生成。请修复失败任务并确认资产齐全后再公开草稿。
 
 维护者验证安装包和发布说明后，再到 GitHub Releases 公开草稿。预发布用户可从 Releases 页面手动下载，应用内检查更新面向正式版。预发布验证完成后，将各处版本号更新为正式版（例如 `0.5.0`），提交并推送新的正式版标签 `v0.5.0`。
 

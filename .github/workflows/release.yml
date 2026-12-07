@@ -96,8 +96,8 @@ jobs:
 
   build:
     name: 构建 Windows 安装包
-    needs: plugins
     runs-on: windows-latest
+    timeout-minutes: 45
     permissions:
       contents: write
     env:
@@ -115,18 +115,6 @@ jobs:
       - name: 校验发布版本
         id: version
         run: node scripts/check-release.js
-
-      - uses: actions/download-artifact@v4
-        if: hashFiles('extensions/vscode/package.json') != ''
-        with:
-          name: release-plugin-vscode
-          path: release-plugins
-
-      - uses: actions/download-artifact@v4
-        if: hashFiles('extensions/intellij/build.gradle') != ''
-        with:
-          name: release-plugin-intellij
-          path: release-plugins
 
       - name: 安装依赖
         run: npm ci
@@ -182,13 +170,20 @@ jobs:
 
       # 免安装版：release 里的裸 exe 自身已内嵌前端资源，可直接运行。
       # 不注册文件关联、不带卸载器，WebView2 需系统自备。
-      - name: 打包免安装版
+      - name: 检查 EXE 并打包免安装版
         shell: pwsh
         run: |
+          $installers = @(Get-ChildItem -LiteralPath src-tauri/target/release/bundle/nsis -Filter '*-setup.exe')
+          if ($installers.Count -ne 1 -or $installers[0].Length -eq 0) { throw '缺少 NSIS 安装包' }
           $exe = 'src-tauri/target/release/json-atlas.exe'
           if (-not (Test-Path -LiteralPath $exe)) { throw '没有生成免安装可执行文件' }
           $zip = "JSON-Atlas-${env:RELEASE_TAG}-portable.zip"
           Compress-Archive -LiteralPath $exe -DestinationPath $zip -Force
+          $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $zip).Path)
+          try {
+            if ($archive.Entries.Count -ne 1 -or $archive.Entries[0].FullName -ne 'json-atlas.exe' -or
+                $archive.Entries[0].Length -ne (Get-Item -LiteralPath $exe).Length) { throw '免安装 ZIP 内容不完整' }
+          } finally { $archive.Dispose() }
           Write-Output "已生成 $zip（$((Get-Item -LiteralPath $zip).Length) 字节）"
 
       - name: 上传免安装版
@@ -207,12 +202,51 @@ jobs:
             ./scripts/check-msi.ps1 -Path $packages[0].FullName
           }
 
-      - name: 上传两个 IDE 插件到 Release
+  attach-plugins:
+    name: 将 IDE 插件附加到发布草稿
+    needs: [plugins, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: hashFiles('extensions/vscode/package.json') != ''
+        with:
+          name: release-plugin-vscode
+          path: release-plugins/vscode
+      - uses: actions/download-artifact@v4
+        if: hashFiles('extensions/intellij/build.gradle') != ''
+        with:
+          name: release-plugin-intellij
+          path: release-plugins/intellij
+      - name: 核对并上传插件
         if: hashFiles('extensions/vscode/package.json', 'extensions/intellij/build.gradle') != ''
-        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $packages = @(Get-ChildItem -LiteralPath release-plugins -File | ForEach-Object FullName)
-          if ($packages.Count -eq 0) { throw '没有可上传的 IDE 插件安装包' }
-          gh release upload $env:RELEASE_TAG @packages --clobber
+          shopt -s nullglob
+          packages=()
+          if [[ -f extensions/vscode/package.json ]]; then
+            vscode=(release-plugins/vscode/json-atlas-*.vsix)
+            if [[ ${#vscode[@]} != 1 || ! -s "${vscode[0]}" ]]; then
+              echo '缺少唯一的 VS Code 扩展安装包' >&2
+              exit 1
+            fi
+            packages+=("${vscode[0]}")
+          fi
+          if [[ -f extensions/intellij/build.gradle ]]; then
+            intellij=(release-plugins/intellij/json-atlas-intellij-*.zip)
+            if [[ ${#intellij[@]} != 1 || ! -s "${intellij[0]}" ]]; then
+              echo '缺少唯一的 IntelliJ Platform 插件安装包' >&2
+              exit 1
+            fi
+            packages+=("${intellij[0]}")
+          fi
+          gh release upload "$RELEASE_TAG" "${packages[@]}" --clobber
