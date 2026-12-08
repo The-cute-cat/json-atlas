@@ -1,4 +1,6 @@
 {
+  "空键名": "Empty key",
+  "仅含 {} 个空格的键名": "Key consisting only of spaces (count: {})",
   "无法预览文件。": "Could not preview this file.",
   "应用菜单": "Application menu",
   "文件": "File",
@@ -272,6 +274,8 @@
   "搜索键名…": "Search field names…",
   "查找键名": "Find field names",
   "搜索键名或值…": "Search keys or values…",
+  "搜索": "Search",
+  "0 个结果": "0 results",
   "搜索中…": "Searching…",
   "查找": "Find",
   "显示匹配节点": "Show matching nodes",

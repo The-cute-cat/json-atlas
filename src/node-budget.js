@@ -1,14 +1,20 @@
 // Release distant unread nodes, keeping the root, reading area and read paths.
 export class NodeBudget {
-  constructor(root, { limit = 5000, target = 4000, viewport } = {}) {
+  constructor(root, { limit = 5000, target = 4000, viewport, onVisible } = {}) {
     this.root = root; this.limit = limit; this.target = target;
     this.warned = false;
     this.read = new WeakSet(); this.watched = new WeakSet();
+    this.visible = new Set();
     if (viewport && typeof IntersectionObserver === 'function') {
       this.observer = new IntersectionObserver(entries => {
         for (const entry of entries) {
           const node = entry.target;
-          if (entry.isIntersecting && node && this.watched.has(node)) this.read.add(node);
+          if (!this.watched.has(node)) continue;
+          if (entry.isIntersecting) {
+            this.read.add(node);
+            this.visible.add(node);
+            onVisible?.();
+          } else this.visible.delete(node);
         }
       }, { root: viewport, threshold: .01 });
     }
@@ -22,7 +28,11 @@ export class NodeBudget {
       // Observe the retained outer node, not content that viewport unloading
       // replaces; otherwise this observer would keep released card DOM alive.
       this.observer.observe(node);
-      node._disposeBudget = () => { this.observer.unobserve(node); this.watched.delete(node); };
+      node._disposeBudget = () => {
+        this.observer.unobserve(node);
+        this.watched.delete(node);
+        this.visible.delete(node);
+      };
     }
   }
   count() { return this.root.querySelectorAll('.tree-node').length; }
@@ -38,7 +48,7 @@ export class NodeBudget {
     if (count < Math.min(this.limit, this.warningCount)) this.warned = false;
     return this.warned;
   }
-  reset() { this.observer?.disconnect(); this.warned = false; this.read = new WeakSet(); this.watched = new WeakSet(); }
+  reset() { this.observer?.disconnect(); this.warned = false; this.read = new WeakSet(); this.watched = new WeakSet(); this.visible.clear(); }
   async reclaim(viewport, { pause, current = () => true, scale = 1, beforeTrim, afterTrim } = {}) {
     const nodes = [...this.root.querySelectorAll('.tree-node')];
     const before = nodes.length;

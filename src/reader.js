@@ -876,13 +876,15 @@ function snapshotDoc(){
     if(lastViewState) doc.view = { ...lastViewState };
     const vp = canvasViewportRect();
     if(vp && !viewer.classList.contains('index-content-hidden')){
-      const location = measureCanvasLocation(vp, true);
+      const heldNode = canvasReadingHold?.current() ? canvasReadingHold.node : null;
+      const heldRect = canvasHeaderRect(heldNode);
+      const location = heldRect && canvasClipping(heldRect, vp).every(edge => edge === 0)
+        ? {visible:true, node:heldNode, rect:heldRect}
+        : measureCanvasLocation(vp, true);
       if(location.visible && location.node._path){
-        const {rect} = location;
         doc.viewAnchor = {
           path:[...location.node._path],
-          x:clamp(((rect.left + rect.right) / 2 - vp.left) / (vp.right - vp.left), 0, 1),
-          y:clamp(((rect.top + rect.bottom) / 2 - vp.top) / (vp.bottom - vp.top), 0, 1)
+          ...canvasCardPosition(location.rect, vp)
         };
       }
     }
@@ -1018,7 +1020,6 @@ function activateDoc(id, designPath = null){
     syncDocumentView(doc);
     /* 清空画布，否则上一份文件的树会留在半透明错误面板后面 */
     tree.innerHTML = '';
-    tree.classList.remove('virtualized');
     renderDocError(doc);
     return;
   }
@@ -1040,28 +1041,39 @@ function activateDoc(id, designPath = null){
   const activation = expansionGeneration;
   restoringExpansion = activation;
   const restoreExpansion = async () => {
+    const revision = mainView.inputRevision();
+    const cameraUnchanged = () => revision === mainView.inputRevision();
+    const savedAnchor = doc.viewAnchor;
+    let restoredHold;
+    const restoreAnchor = node => {
+      if(!savedAnchor || !cameraUnchanged() || activation !== expansionGeneration) return;
+      if(doc.view) applySessionView(doc.view);
+      restoredHold = watchCanvasReadingLocation(doc, node, {x:savedAnchor.x, y:savedAnchor.y});
+      refreshCanvasReadingHold();
+    };
+    resetView();
     if(Array.isArray(doc.openPaths)){
       try{
         await expandByPaths(doc.openPaths, {
           exact:true, pageOffsets:doc.pageOffsets,
-          anchorPath:doc.viewAnchor ? encodePath(doc.viewAnchor.path) : null
+          anchorPath:savedAnchor ? encodePath(savedAnchor.path) : null,
+          onAnchor:restoreAnchor
         });
       }finally{
         if(restoringExpansion === activation) restoringExpansion = null;
       }
       if(activeDocId !== doc.id || activation !== expansionGeneration) return;
-      if(doc.view) applySessionView(doc.view); else resetView();
+      if(cameraUnchanged() && !restoredHold && doc.view) applySessionView(doc.view);
     }else{
-      resetView();
       try{
         await applyOpenPolicy();
       }finally{
         if(restoringExpansion === activation) restoringExpansion = null;
       }
       if(activeDocId !== doc.id || activation !== expansionGeneration) return;
-      if(doc.view) applySessionView(doc.view);
+      if(cameraUnchanged() && doc.view) applySessionView(doc.view);
     }
-    if(doc.view || doc.viewAnchor) restoreCanvasReadingLocation(doc, activation);
+    if(cameraUnchanged() && (doc.view || savedAnchor)) restoreCanvasReadingLocation(doc, activation);
     if(doc.searchQuery && !doc.indexRebuild){
       searchInput.value = doc.searchQuery;
       quickSearchInput.value = doc.searchQuery;
@@ -2289,11 +2301,10 @@ function renderTree(data, rootLabel){
   scheduleOverflowSweep();
 }
 
-/* ---------- 虚拟化开关（方案A） ----------
-   节点超过阈值才开启 content-visibility，
-   小文件保持精确渲染，大文件换取平移流畅 */
-const CV_THRESHOLD = 1500;
-const nodeBudget = new NodeBudget(tree, { viewport });
+/* The template editor can skip layout for offscreen branches. The reader
+   keeps real row heights so panning cannot substitute placeholder heights. */
+const EDITOR_VIRTUALIZATION_THRESHOLD = 1500;
+const nodeBudget = new NodeBudget(tree, { viewport, onVisible:scheduleOverflowSweep });
 const nodeBudgetNotice = document.getElementById('nodeBudgetNotice');
 const nodeBudgetStatus = document.getElementById('nodeBudgetStatus');
 const reclaimNodesBtn = document.getElementById('reclaimNodesBtn');
@@ -2315,9 +2326,12 @@ function showNodeLimit(scope = tree, message){
     showToast(message ?? t('已接近 5000 个显示节点上限，可精简远处内容后继续展开'));
   }
 }
-function visibleTreeAnchor(scope, viewportRect, scale){
+function visibleTreeAnchor(scope, viewportRect, scale, useHeader){
   for(const node of scope.querySelectorAll('.tree-node')){
-    if(anchorInViewport(node, viewportRect, scale)) return node;
+    if(!anchorInViewport(node, viewportRect, scale)) continue;
+    if(!useHeader) return {node};
+    const rect = canvasHeaderRect(node);
+    if(rect && canvasClipping(rect, viewportRect).every(edge => edge === 0)) return {node, rect};
   }
   return null;
 }
@@ -2356,6 +2370,7 @@ reclaimNodesBtn.addEventListener('click', async () => {
   focusGeneration++;
   if(hold) hold.focus = focusGeneration;
   const sameTree = () => expansionGeneration === generation && tree.firstElementChild === root;
+  if(document.activeElement === reclaimNodesBtn) viewport.focus({preventScroll:true});
   reclaimNodesBtn.disabled = true;
   reclaimNodesBtn.hidden = true;
   nodeBudgetStatus.textContent = t('正在精简远处节点… 操作视图时可能轻微卡顿。');
@@ -2378,7 +2393,11 @@ reclaimNodesBtn.addEventListener('click', async () => {
       restoreAnchor = undefined;
       result = await nodeBudget.reclaim(viewport.getBoundingClientRect(), {
         pause:yieldTreeWork, current, scale,
-        beforeTrim: anchor => { restoreAnchor = preserveTreeAnchor(anchor, mainView); },
+        beforeTrim: anchor => {
+          restoreAnchor = canvasReadingHold?.current()
+            ? refreshCanvasReadingHold
+            : preserveTreeAnchor(anchor, mainView);
+        },
         afterTrim: () => restoreAnchor?.()
       });
       if(!sameTree()) return;
@@ -2396,7 +2415,6 @@ reclaimNodesBtn.addEventListener('click', async () => {
       return;
     }
     const removed = before - (result?.after ?? nodeBudget.count());
-    if(nodeBudgetNotice.hidden && !mainView.isMoving()) expandAllBtn.focus();
     showToast(removed ? msg`已精简 ${removed} 个远处节点，可通过“查看此处”或搜索重新访问` : t('当前没有可精简的远处未阅读节点，可手动收起部分分支'));
   }finally{
     reclaimNodesBtn.disabled = false;
@@ -2437,7 +2455,6 @@ function updateVirtualization(){
   // Reaching the count alone is normal for wide files. Prompt only when an
   // explicit expansion actually stops at the budget (showNodeLimit).
   updateNodeBudgetNotice(n);
-  tree.classList.toggle('virtualized', n > CV_THRESHOLD && !activeDoc()?.source?.indexed);
   if(viewportWindow.enabled && activeDoc()?.source?.indexed){
     for(const node of nodes){
       if(node._source?.indexed && node._setPageRetained){
@@ -2493,6 +2510,7 @@ function observeLeaf(node){
         const fresh = createNode(node._isArrayItem ? arrayIndexLabel(path.at(-1)) : node._key,
           descriptor, node._path, false, node._isArrayItem, node._source);
         node.firstElementChild.replaceWith(fresh.firstElementChild);
+        node._card = fresh._card;
         node._keyEl = fresh._keyEl; node._searchValue = fresh._searchValue;
         node.dataset.searchText = fresh.dataset.searchText;
         node.classList.remove('viewport-sleeping');
@@ -2537,9 +2555,35 @@ function arrayIndexLabel(index){
   return String(settings.indexBase === 1 ? n + 1 : n);
 }
 
+const keyEscapes = /["\\\u0000-\u001f\u007f-\u009f\u2028\u2029\ud800-\udfff]+/gu;
 function setNodeKeyLabel(element, key, isArrayItem){
   if(!isArrayItem){
-    element.textContent = key;
+    const spacesOnly = key !== '' && !/[^ ]/.test(key);
+    if(key && !spacesOnly && key.search(keyEscapes) === -1){
+      element.textContent = key;
+      return;
+    }
+    if(!key || spacesOnly){
+      const label = document.createElement('span');
+      label.className = spacesOnly ? 'node-key-spaces' : 'node-key-escape';
+      label.textContent = spacesOnly ? key : '""';
+      label.title = spacesOnly ? msg`仅含 ${key.length} 个空格的键名` : t('空键名');
+      label.setAttribute('aria-label', label.title);
+      element.replaceChildren(label);
+      return;
+    }
+    element.replaceChildren();
+    let offset = 0;
+    for(const match of key.matchAll(keyEscapes)){
+      if(match.index > offset) element.appendChild(document.createTextNode(key.slice(offset, match.index)));
+      const escape = document.createElement('span');
+      escape.className = 'node-key-escape';
+      escape.textContent = JSON.stringify(match[0]).slice(1, -1)
+        .replace(/[\u007f-\u009f\u2028\u2029]/g, char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
+      element.appendChild(escape);
+      offset = match.index + match[0].length;
+    }
+    if(offset < key.length) element.appendChild(document.createTextNode(key.slice(offset)));
     return;
   }
   if(settings.underlineArrayIndexes){
@@ -2635,7 +2679,7 @@ function expandJsonField(node){
 
   /* 原始字符串的显示形态变了（多行原文 ↔ 单行摘要），这张卡片要重测一次 */
   const card = node.querySelector(':scope > .node-main > .node-card');
-  if(card) refreshValueOverflow(card, true);
+  if(card) refreshValueOverflow(card);
   scheduleOverflowSweep();
 }
 
@@ -2688,46 +2732,40 @@ function setFullViewIcon(card, show){
   }
 }
 
-/* 只有真正超出设定高度的值才挂 … 图标。
-   高度靠布局测量：收起的节点里没有布局，先跳过，等展开时再量 */
-function refreshValueOverflow(scope, force){
-  if(!settings.limitValueHeight) return;
-
-  const rootEl = scope || tree;
-  const els = rootEl.classList.contains('node-value')
-    ? [rootEl]
-    : [...rootEl.querySelectorAll('.node-value')];
-
-  /* 先挑出没量过的：没有待测对象时，连下面的全量渲染都不必做 */
-  const pending = [];
-  for(const el of els){
-    const card = el.closest('.node-card');
-    if(card && (force || !card._ovMeasured)) pending.push([el.closest('.node-text') || el, card]);
+let overflowRevision = 0;
+function measureValueOverflow(cards){
+  const updates = [];
+  for(const card of cards){
+    if(!card || card._ovMeasured === overflowRevision ||
+      card.checkVisibility?.({contentVisibilityAuto:true}) === false) continue;
+    const text = card.querySelector('.node-text');
+    if(!text?.offsetParent) continue;
+    card._ovMeasured = overflowRevision;
+    updates.push([card, card._previewTruncated || text.scrollHeight - text.clientHeight > 1]);
   }
-  if(!pending.length) return;
-
-  /* 虚拟化时屏外子树没有真实布局，测量前临时全量渲染（与 centerNode 同一手法） */
-  const wasVirt = tree.classList.contains('virtualized');
-  if(wasVirt) tree.classList.add('no-cv');
-
-  for(const [el, card] of pending){
-    if(!el.offsetParent) continue;   /* 收起节点里的值量不了，留给下次 */
-
-    card._ovMeasured = true;
-    setFullViewIcon(card, card._previewTruncated || el.scrollHeight - el.clientHeight > 1);
-  }
-
-  if(wasVirt) tree.classList.remove('no-cv');
+  // Measure visible cards before changing styles or inserting icons.
+  for(const [card, show] of updates) setFullViewIcon(card, show);
 }
 
-/* 结构变化后统一重扫；同一轮里的多次调用合并成一次，已量过的卡片直接跳过。
-   用定时器而不是 rAF 调度：后台标签页里 rAF 不触发，会导致内容被截断却没有图标 */
+function refreshValueOverflow(scope){
+  if(!settings.limitValueHeight) return;
+  if(scope === tree){
+    overflowRevision++;
+    scheduleOverflowSweep();
+  }else{
+    scope._ovMeasured = undefined;
+    measureValueOverflow([scope]);
+  }
+}
+
 let overflowSweepHandle = null;
 function scheduleOverflowSweep(){
   if(!settings.limitValueHeight || overflowSweepHandle) return;
   overflowSweepHandle = setTimeout(() => {
     overflowSweepHandle = null;
-    refreshValueOverflow(tree);
+    if(!settings.limitValueHeight) return;
+    const nodes = nodeBudget.observer ? nodeBudget.visible : tree.querySelectorAll('.tree-node');
+    measureValueOverflow(Array.from(nodes, node => node._card));
   }, 0);
 }
 
@@ -2873,9 +2911,9 @@ async function expandVisible(root, scope = tree){
   addBranches([root]);
   let stoppedAtLimit = false;
   let anchor;
-  let visibleDuringExpansion = false;
   let inputRevision = view.inputRevision();
-  let restoreAnchor;
+  const focus = focusGeneration;
+  let hold;
   let batch = 0, measuredViewport;
   while(candidates.size && current()){
     const viewportRect = area.getBoundingClientRect();
@@ -2884,12 +2922,18 @@ async function expandVisible(root, scope = tree){
     if(moved){
       inputRevision = view.inputRevision();
       anchor = null;
-      visibleDuringExpansion = false;
+      hold = undefined;
     }
-    const lostAnchor = !anchorInViewport(anchor, viewportRect, scale);
-    if(lostAnchor) anchor = visibleTreeAnchor(scope, viewportRect, scale);
-    visibleDuringExpansion ||= !!anchor;
-    restoreAnchor = preserveTreeAnchor(anchor, view);
+    const lostAnchor = editor ? !anchorInViewport(anchor, viewportRect, scale) : !hold?.current();
+    if(lostAnchor && (editor || focus === focusGeneration)){
+      const visible = visibleTreeAnchor(scope, viewportRect, scale, !editor);
+      anchor = visible?.node;
+      if(!editor && visible) hold = holdVisibleCanvasCard(activeDoc(), visible, viewportRect);
+    }
+    const restoreAnchor = editor ? preserveTreeAnchor(anchor, view) : () => {
+      if(canvasReadingHold === hold && hold) refreshCanvasReadingHold();
+    };
+    let count = scope.querySelectorAll('.tree-node').length;
     // Reuse distances between batches, and resample after input or layout changes.
     const remeasure = batch++ % 8 === 0 || moved || (lostAnchor && anchor) ||
       !sameCanvasRect(measuredViewport, viewportRect);
@@ -2901,7 +2945,6 @@ async function expandVisible(root, scope = tree){
       }
     }
     ranked.sort((first, second) => first.distance - second.distance);
-    let count = scope.querySelectorAll('.tree-node').length;
     let added = 0;
     for(const {node} of ranked.slice(0, 12)){
       candidates.delete(node);
@@ -2927,26 +2970,20 @@ async function expandVisible(root, scope = tree){
     if(editor) updateEditorVirtualization();
     else updateVirtualization();
     restoreAnchor();
-    // Virtualization can change the size of skipped siblings on the next frame.
+    // Layout can still change when visible cards get their overflow badges.
     await yieldTreeWork();
     if(!current()) return;
     restoreAnchor();
     if(count >= nodeBudget.limit && candidates.size){ stoppedAtLimit = true; break; }
   }
   if(!current()) return;
-  if(!editor && visibleDuringExpansion){
-    // content-visibility can settle after the last batch and its first layout.
+  if(hold){
+    // Finish positioning after the last batch and its visible card updates.
     // Correct the final position only if the user has not moved the canvas.
     const settle = frames => {
-      if(!current() || inputRevision !== view.inputRevision()) return;
-      restoreAnchor?.();
+      if(!current() || canvasReadingHold !== hold || !hold.current()) return;
       refreshCanvasReadingHold();
-      const location = syncCanvasLocation();
-      if(location && !location.visible && location.nearest) {
-        focusGeneration++;
-        moveContentIntoView(location.nearest);
-        return;
-      }
+      syncCanvasLocation();
       if(frames > 0) requestAnimationFrame(() => settle(frames - 1));
     };
     requestAnimationFrame(() => settle(3));
@@ -2959,11 +2996,20 @@ async function expandVisible(root, scope = tree){
 function expandAll(){ return expandVisible(tree.firstElementChild); }
 
 function collapseAll(){
+  const root = tree.firstElementChild;
+  if(!root) return;
   expansionGeneration++;
-  tree.firstElementChild?._discardChildren?.();
+  focusGeneration++;
+  stopCanvasReadingHold();
+  root._discardChildren?.();
   tree.querySelectorAll('.tree-node.open')
     .forEach(n => n.classList.remove('open'));
   updateVirtualization();
+  const location = syncCanvasLocation();
+  if(location && !location.visible){
+    if(location.nearest) moveContentIntoView(location.nearest);
+    else resetView();
+  }
 }
 
 /* ---------- 选中节点的子树展开 / 收起 ---------- */
@@ -3230,7 +3276,8 @@ async function openModal(node){
   catch(error){ if(generation === modalGeneration) showToast(t('读取内容失败：') + error.message); return; }
   if(generation !== modalGeneration || !node.isConnected) return;
 
-  modalTitle.textContent = node._key;
+  if(node._isArrayItem) modalTitle.textContent = node._key;
+  else setNodeKeyLabel(modalTitle, node._key, false);
   modalPath.textContent = node.dataset.path;
   modalBody.textContent = full.length > MODAL_TRUNCATE
     ? full.slice(0, MODAL_TRUNCATE) + msg`\n\n…（已显示 ${MODAL_TRUNCATE.toLocaleString()} / ${full.length.toLocaleString()} 个字符；可复制完整内容）`
@@ -3679,7 +3726,7 @@ function sessionChildKeys(paths){
 }
 
 /* 模板按归一化路径、数组首项恢复；会话按精确路径恢复实际展开项。 */
-async function expandByPaths(paths, { exact = false, pageOffsets, anchorPath } = {}){
+async function expandByPaths(paths, { exact = false, pageOffsets, anchorPath, onAnchor } = {}){
   const generation = expansionGeneration;
   const root = tree.firstElementChild;
   const set = new Set(paths || []);
@@ -3688,6 +3735,7 @@ async function expandByPaths(paths, { exact = false, pageOffsets, anchorPath } =
   const pathList = [...set];
   const childKeys = exact ? sessionChildKeys(pathList) : null;
   const anchorKeys = exact && anchorPath ? sessionChildKeys([anchorPath]) : null;
+  if(root.dataset.path === anchorPath) onAnchor?.(root);
   let deepest = null;
   let deepestLen = -1;
 
@@ -3720,6 +3768,7 @@ async function expandByPaths(paths, { exact = false, pageOffsets, anchorPath } =
     const children = childNodesToVisit(node, !exact);
     const priorityIndex = anchorKey === undefined ? -1 : children.findIndex(child => child._path?.at(-1) === anchorKey);
     if(priorityIndex > 0) children.unshift(children.splice(priorityIndex, 1)[0]);
+    if(priorityIndex >= 0 && children[0].dataset.path === anchorPath) onAnchor?.(children[0]);
     pending.push(...children.reverse());
   }
 
@@ -4523,7 +4572,7 @@ function applyTreeLayout(measure = true){
   }
   if(measure){
     viewportWindow.restoreAll();
-    if(settings.limitValueHeight) requestAnimationFrame(() => refreshValueOverflow(tree, true));
+    if(settings.limitValueHeight) requestAnimationFrame(() => refreshValueOverflow(tree));
   }
 }
 
@@ -4621,7 +4670,7 @@ function applyValueHeightSetting(){
   tree.style.setProperty('--value-max-lines', String(settings.valueMaxLines || 6));
 
   if(on){
-    refreshValueOverflow(tree, true);
+    refreshValueOverflow(tree);
     return;
   }
 
@@ -4649,7 +4698,7 @@ window.addEventListener('resize', () => {
   clearTimeout(overflowResizeTimer);
   overflowResizeTimer = setTimeout(() => {
     viewportWindow.restoreAll();
-    if(settings.limitValueHeight) refreshValueOverflow(tree, true);
+    if(settings.limitValueHeight) refreshValueOverflow(tree);
   }, 200);
 });
 
@@ -5017,7 +5066,7 @@ function renderEditorTree(){
 /* 编辑器虚拟化：与主视图同策略，大结构同样流畅 */
 function updateEditorVirtualization(){
   const n = editorTree.querySelectorAll('.tree-node').length;
-  editorTree.classList.toggle('virtualized', n > CV_THRESHOLD);
+  editorTree.classList.toggle('virtualized', n > EDITOR_VIRTUALIZATION_THRESHOLD);
 }
 
 function updateEditorCount(){
@@ -6157,11 +6206,11 @@ document.addEventListener('keydown', e => {
 
 /* ---------- 搜索 ---------- */
 function saveFindPlacement(){
-  if(legacyFindPlacement) return;
+  if(embeddedPreview || legacyFindPlacement) return;
   try { localStorage.setItem(findPlacementKey, JSON.stringify(findPlacement)); } catch { /* Optional preference. */ }
 }
 function positionFindPanel(x, y){
-  if(findPanel.hidden) return;
+  if(embeddedPreview || findPanel.hidden) return;
   const width = window.innerWidth, height = window.innerHeight;
   const toolbarBottom = document.querySelector('.toolbar').getBoundingClientRect().bottom;
   const minTop = Math.max(12, toolbarBottom + 12);
@@ -6200,9 +6249,11 @@ function openFindPanel(fromCanvas = false){
   returnFindToCanvas = fromCanvas === true;
   closeMoreMenu();
   findPanel.hidden = false;
-  updateFindPin();
-  positionFindPanel();
-  saveFindPlacement();
+  if(!embeddedPreview){
+    updateFindPin();
+    positionFindPanel();
+    saveFindPlacement();
+  }
   searchInput.focus(); searchInput.select();
 }
 function closeFindPanel(restoreFocus = true){
@@ -6221,7 +6272,7 @@ pinFindBtn.addEventListener('click', () => {
   updateFindPin(); saveFindPlacement();
 });
 findDragHandle.addEventListener('pointerdown', e => {
-  if(e.button !== 0 || findPlacement.pinned || e.target.closest('button')) return;
+  if(embeddedPreview || e.button !== 0 || findPlacement.pinned || e.target.closest('button')) return;
   const { left, top } = positionFindPanel();
   findDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, left, top };
   findDragHandle.setPointerCapture(e.pointerId);
@@ -6236,7 +6287,7 @@ findDragHandle.addEventListener('pointerup', endFindDrag);
 findDragHandle.addEventListener('pointercancel', endFindDrag);
 findDragHandle.addEventListener('lostpointercapture', endFindDrag);
 findDragHandle.addEventListener('keydown', e => {
-  if(e.target !== findDragHandle || findPlacement.pinned) return;
+  if(embeddedPreview || e.target !== findDragHandle || findPlacement.pinned) return;
   const delta = { ArrowLeft: [-10,0], ArrowRight: [10,0], ArrowUp: [0,-10], ArrowDown: [0,10] }[e.key];
   if(!delta) return;
   const { left, top } = positionFindPanel();
@@ -6244,17 +6295,20 @@ findDragHandle.addEventListener('keydown', e => {
   positionFindPanel(delta[0] ? left + delta[0] : undefined, delta[1] ? top + delta[1] : undefined);
   saveFindPlacement();
 });
-window.addEventListener('resize', () => positionFindPanel());
-if(typeof ResizeObserver !== 'undefined') {
-  const observer = new ResizeObserver(() => positionFindPanel());
-  observer.observe(findPanel);
-  observer.observe(document.querySelector('.toolbar'));
+if(!embeddedPreview){
+  window.addEventListener('resize', () => positionFindPanel());
+  if(typeof ResizeObserver !== 'undefined'){
+    const observer = new ResizeObserver(() => positionFindPanel());
+    observer.observe(findPanel);
+    observer.observe(document.querySelector('.toolbar'));
+  }
 }
 findPanel.addEventListener('keydown', e => {
   if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); closeFindPanel(); }
 });
 function setSearchCount(value){
-  searchCount.textContent = value;
+  searchCount.textContent = embeddedPreview && (!value || value === '0' || value === t('无结果'))
+    ? t('0 个结果') : value;
   quickSearchCount.textContent = value;
   quickNextMatchBtn.disabled = !matches.length;
 }
@@ -6481,10 +6535,30 @@ collapseAllBtn.addEventListener('click', () => templateEditing ? editorCollapseA
 function createCanvasView(viewportEl, worldEl, labelEl, onChange){
   const state = { x: 18, y: 16, scale: 1, dragging: false };
   let revision = 0, lastInput = -Infinity;
+  let layoutAnchored = false;
   const recordInput = () => { revision++; lastInput = Date.now(); };
 
+  function paint(){
+    if(layoutAnchored){
+      worldEl.style.left = `${state.x}px`;
+      worldEl.style.top = `${state.y}px`;
+      worldEl.style.transform = `scale(${state.scale})`;
+    }else{
+      worldEl.style.left = '';
+      worldEl.style.top = '';
+      worldEl.style.transform = `translate(${state.x}px, ${state.y}px) scale(${state.scale})`;
+    }
+  }
+
+  function setLayoutAnchored(anchored){
+    if(layoutAnchored === anchored) return;
+    layoutAnchored = anchored;
+    worldEl.classList.toggle('layout-anchored', anchored);
+    paint();
+  }
+
   function apply(){
-    worldEl.style.transform = `translate(${state.x}px, ${state.y}px) scale(${state.scale})`;
+    paint();
     if(labelEl) labelEl.textContent = `${Math.round(state.scale * 100)}%`;
     if(onChange) onChange(state);
   }
@@ -6586,7 +6660,7 @@ function createCanvasView(viewportEl, worldEl, labelEl, onChange){
   }, {passive:false});
 
   return {
-    state, apply, shiftLayout, zoomAt, stepZoom, reset,
+    state, apply, shiftLayout, setLayoutAnchored, zoomAt, stepZoom, reset,
     inputRevision: () => revision,
     isMoving: () => state.dragging || Date.now() - lastInput < 120
   };
@@ -6648,26 +6722,6 @@ function canvasHeaderRect(node){
   if(!header || header.checkVisibility?.({contentVisibilityAuto:true, visibilityProperty:true}) === false) return null;
   const rect = header.getBoundingClientRect();
   return rect.right > rect.left && rect.bottom > rect.top ? rect : null;
-}
-
-function restoredAnchorRect(anchor){
-  const header = canvasHeaderRect(anchor);
-  if(header) return header;
-  if(!tree.classList.contains('virtualized')) return nodeBudget.bounds(anchor, mainView.state.scale);
-
-  // Measure the saved path even when an offscreen ancestor skips its layout.
-  const path = [];
-  for(let node = anchor; node && node !== tree; node = node.parentElement){
-    if(node.classList.contains('tree-node')){
-      path.push(node);
-      node.classList.add('restoring-canvas-anchor');
-    }
-  }
-  try{
-    return canvasHeaderRect(anchor) || nodeBudget.bounds(anchor, mainView.state.scale);
-  }finally{
-    for(const node of path) node.classList.remove('restoring-canvas-anchor');
-  }
 }
 
 function syncCanvasLocation(){
@@ -6799,15 +6853,11 @@ function findCanvasLocation(viewportRect){
   lastVisibleCanvasRoot = root;
   lastVisibleCanvasNode = null;
   const ranges = new Map();
-  const virtualized = tree.classList.contains('virtualized');
   let nearest = null, best = Infinity;
   for(const node of tree.querySelectorAll('.tree-node')){
     const rough = nodeBudget.bounds(node, scale);
-    const approximateDistance = nodeDistance(rough, viewportRect);
-    if(approximateDistance === Infinity) continue;
-    // Reading every offscreen header wakes skipped layout. Use the outer box
-    // for distant rows and inspect the real header when it could be visible.
-    const header = !virtualized || approximateDistance === 0 ? canvasHeaderRect(node) : null;
+    if(nodeDistance(rough, viewportRect) === Infinity) continue;
+    const header = canvasHeaderRect(node);
     const clipping = header && canvasClipping(header, viewportRect);
     if(clipping && isReadable(clipping)){
       lastVisibleCanvasNode = node;
@@ -6829,8 +6879,10 @@ function findCanvasLocation(viewportRect){
 }
 
 function stopCanvasReadingHold(){
-  canvasReadingHold?.observer?.disconnect();
+  if(!canvasReadingHold) return;
+  canvasReadingHold.observer?.disconnect();
   canvasReadingHold = undefined;
+  mainView.setLayoutAnchored(false);
 }
 
 function refreshCanvasReadingHold(){
@@ -6842,11 +6894,41 @@ function refreshCanvasReadingHold(){
   }
   const vp = canvasViewportRect();
   if(!vp || viewer.classList.contains('index-content-hidden')) return;
-  const rect = restoredAnchorRect(hold.node);
+  const rect = canvasHeaderRect(hold.node);
   if(!rect || rect.right <= rect.left || rect.bottom <= rect.top) return;
   const dx = vp.left + hold.x * (vp.right - vp.left) - (rect.left + rect.right) / 2;
   const dy = vp.top + hold.y * (vp.bottom - vp.top) - (rect.top + rect.bottom) / 2;
   if(Math.abs(dx) > .5 || Math.abs(dy) > .5) mainView.shiftLayout(dx, dy);
+}
+
+function watchCanvasReadingLocation(doc, node, position){
+  stopCanvasReadingHold();
+  const revision = mainView.inputRevision();
+  const hold = {node, ...position, focus:focusGeneration, current:() =>
+    activeDoc() === doc && node.isConnected !== false &&
+    revision === mainView.inputRevision() && hold.focus === focusGeneration};
+  canvasReadingHold = hold;
+  mainView.setLayoutAnchored(true);
+  if(typeof IntersectionObserver === 'function'){
+    hold.observer = new IntersectionObserver(() => {
+      if(canvasReadingHold !== hold) return;
+      refreshCanvasReadingHold();
+      scheduleCanvasLocationCheck();
+    }, {root:viewport, threshold:[0,.01,1]});
+    hold.observer.observe(node.firstElementChild || node);
+  }
+  return hold;
+}
+
+function canvasCardPosition(rect, vp){
+  return {
+    x:clamp(((rect.left + rect.right) / 2 - vp.left) / (vp.right - vp.left), 0, 1),
+    y:clamp(((rect.top + rect.bottom) / 2 - vp.top) / (vp.bottom - vp.top), 0, 1)
+  };
+}
+
+function holdVisibleCanvasCard(doc, {node, rect}, vp){
+  return watchCanvasReadingLocation(doc, node, canvasCardPosition(rect, vp));
 }
 
 function restoreCanvasReadingLocation(doc, generation){
@@ -6856,30 +6938,14 @@ function restoreCanvasReadingLocation(doc, generation){
   const revision = mainView.inputRevision(), focus = focusGeneration;
   const current = () => activeDoc() === doc && generation === expansionGeneration &&
     revision === mainView.inputRevision() && focus === focusGeneration;
-  const watch = (node, position) => {
-    stopCanvasReadingHold();
-    const hold = {node, x:position.x, y:position.y, focus, current:() =>
-      activeDoc() === doc && revision === mainView.inputRevision() && hold.focus === focusGeneration};
-    canvasReadingHold = hold;
-    if(typeof IntersectionObserver === 'function'){
-      hold.observer = new IntersectionObserver(() => {
-        if(canvasReadingHold !== hold) return;
-        refreshCanvasReadingHold();
-        scheduleCanvasLocationCheck();
-      }, {root:viewport, threshold:[0,.01,1]});
-      hold.observer.observe(node.firstElementChild || node);
-    }
-  };
   const adoptVisibleCard = location => {
     const vp = canvasViewportRect();
     if(!current() || !vp || !location?.visible) return;
-    const {node, rect} = location;
-    watch(node, {
-      x:clamp(((rect.left + rect.right) / 2 - vp.left) / (vp.right - vp.left), 0, 1),
-      y:clamp(((rect.top + rect.bottom) / 2 - vp.top) / (vp.bottom - vp.top), 0, 1)
-    });
+    holdVisibleCanvasCard(doc, location, vp);
   };
-  if(anchor) watch(anchor, saved);
+  if(anchor && !(canvasReadingHold?.node === anchor && canvasReadingHold.current())){
+    watchCanvasReadingLocation(doc, anchor, {x:saved.x, y:saved.y});
+  }
   const settle = attempts => {
     if(!current()) return;
     if(!canvasViewportRect() || viewer.classList.contains('index-content-hidden')){
@@ -6896,7 +6962,10 @@ function restoreCanvasReadingLocation(doc, generation){
       if(!canvasReadingHold) adoptVisibleCard(location);
     }else if(location){
       stopCanvasReadingHold();
-      const finished = () => adoptVisibleCard(syncCanvasLocation());
+      const finished = () => {
+        const location = syncCanvasLocation();
+        if(!canvasReadingHold?.current()) adoptVisibleCard(location);
+      };
       if(location.nearest) moveContentIntoView(location.nearest, finished);
       else{
         resetView();
@@ -6904,28 +6973,56 @@ function restoreCanvasReadingLocation(doc, generation){
       }
     }
   };
-  requestAnimationFrame(() => settle(3));
+  settle(3);
 }
 
 function moveContentIntoView({node, rect}, onCentered){
-  const vp = viewport.getBoundingClientRect();
-  mainView.shiftLayout((vp.left + vp.right - rect.left - rect.right) / 2,
-    (vp.top + vp.bottom - rect.top - rect.bottom) / 2);
-  const generation = focusGeneration;
-  const revision = mainView.inputRevision();
-  requestAnimationFrame(() => {
-    if(node.isConnected && generation === focusGeneration && revision === mainView.inputRevision()){
-      centerNode(node, node.firstElementChild || node, onCentered);
+  const root = tree.firstElementChild;
+  const doc = activeDoc();
+  const position = {x:.5, y:.5};
+  let hold = watchCanvasReadingLocation(doc, node, position);
+  nodeBudget.touch(node);
+  if(canvasHeaderRect(node)){
+    refreshCanvasReadingHold();
+  }else{
+    const vp = viewport.getBoundingClientRect();
+    mainView.shiftLayout((vp.left + vp.right - rect.left - rect.right) / 2,
+      (vp.top + vp.bottom - rect.top - rect.bottom) / 2);
+  }
+  const settle = frames => {
+    if(canvasReadingHold !== hold || !hold.current() || tree.firstElementChild !== root) return;
+    refreshCanvasReadingHold();
+    if(frames > 0){
+      requestAnimationFrame(() => settle(frames - 1));
+      return;
     }
-  });
+    const location = syncCanvasLocation();
+    if(location?.visible){
+      onCentered?.();
+    }else if(hold.node !== root){
+      // A skipped or detached child can have a placeholder without a usable card.
+      hold = watchCanvasReadingLocation(doc, root, position);
+      refreshCanvasReadingHold();
+      requestAnimationFrame(() => settle(2));
+    }else{
+      stopCanvasReadingHold();
+      resetView();
+      onCentered?.();
+    }
+  };
+  requestAnimationFrame(() => settle(3));
 }
 
 function resetOrReturnToContent(){
   expansionGeneration++;
   focusGeneration++;
   const location = syncCanvasLocation();
-  if(location && !location.visible && location.nearest) moveContentIntoView(location.nearest);
-  else resetView();
+  if(location && !location.visible && location.nearest){
+    moveContentIntoView(location.nearest);
+  }else{
+    stopCanvasReadingHold();
+    resetView();
+  }
 }
 
 function applyTransform(){ mainView.apply(); }
@@ -6945,8 +7042,7 @@ function centerNode(node, anchor = node, onCentered){
     mainView.state.x += (vp.left + vp.width/2) - (nd.left + nd.width/2);
     mainView.state.y += (vp.top + vp.height/2) - (nd.top + nd.height/2);
     mainView.apply(); expected = { x: mainView.state.x, y: mainView.state.y };
-    // A newly visible node replaces an estimated content-visibility size.
-    // Settle in the actual virtualized layout, without switching size models.
+    // Indexed cards can finish loading after they enter the viewport.
     if(attempt < 3) requestAnimationFrame(() => align(attempt + 1));
     else onCentered?.();
   };
@@ -7140,6 +7236,16 @@ if(!desktop && !previewHost) initializeWebMenu();
 
 if(previewHost){
   document.body.dataset.previewHost = embeddedPreview ? 'intellij' : 'vscode';
+  if(embeddedPreview){
+    findPanel.classList.add('find-panel-docked');
+    searchInput.placeholder = t('搜索');
+    setSearchCount('');
+    findPanel.setAttribute('role', 'region');
+    findPanel.removeAttribute('aria-modal');
+    findDragHandle.hidden = pinFindBtn.hidden = true;
+    findPanel.appendChild(document.getElementById('closeFindBtn'));
+    viewer.insertBefore(findPanel, viewer.firstElementChild);
+  }
   const status = document.getElementById('extensionPreviewStatus');
   status.textContent = t('正在读取文件…');
   status.hidden = false;

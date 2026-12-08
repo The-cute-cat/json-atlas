@@ -190,6 +190,30 @@ test('embedded previews apply live IDE preferences and delegate opening settings
   assert.equal(api.resolveDoc(doc).error, undefined);
 });
 
+test('IntelliJ advanced search docks above the canvas and opens and closes with its usual shortcuts', () => {
+  const storage = new Map();
+  const {api, elements, keyListeners} = reader(storage, {
+    window:{innerWidth:800, innerHeight:600, addEventListener(){}, jsonAtlasPreviewHost:{theme:'dark',postMessage(){}}}
+  });
+  const doc = api.buildDoc('{"name":"Atlas"}', 'sample.json', 16);
+  api.add(doc); api.activateDoc(doc.id);
+  const panel = elements.get('findPanel');
+  assert.equal(elements.get('viewer').firstElementChild, panel);
+  assert.equal(elements.get('closeFindBtn').parentElement, panel);
+  assert.equal(elements.get('findDragHandle').hidden, true);
+  assert.equal(elements.get('pinFindBtn').hidden, true);
+  assert.equal(panel.hidden, true);
+  assert.equal(elements.get('searchInput').placeholder, '搜索');
+  assert.equal(elements.get('searchCount').textContent, '0 个结果');
+
+  keyListeners.get('keydown')({key:'f',code:'KeyF',ctrlKey:true,preventDefault(){}});
+  assert.equal(panel.hidden, false);
+  assert.equal(panel.style.left, undefined);
+  panel.listeners.get('keydown')({key:'Escape',preventDefault(){},stopPropagation(){}});
+  assert.equal(panel.hidden, true);
+  assert.equal(storage.has('json-atlas_find-window_v2'), false);
+});
+
 test('desktop settings export uses the save dialog and handles cancellation and errors', async () => {
   const calls = [];
   let destination = null;
@@ -1250,7 +1274,7 @@ test('switching files persists the selected document even with session restorati
 });
 
 test('wide files do not prompt automatically; blocked expansion cleanup releases content and clears the notice', async () => {
-  const { api, elements } = reader();
+  const { api, document, elements } = reader();
   const doc = api.buildDoc(JSON.stringify(Array.from({length:2}, () => Array.from({length:3000}, (_, i) => i))), 'wide.json', 1);
   api.add(doc); api.activateDoc(doc.id);
   const root = elements.get('tree').firstElementChild;
@@ -1260,13 +1284,18 @@ test('wide files do not prompt automatically; blocked expansion cleanup releases
   api.showNodeLimit();
   assert.equal(elements.get('nodeBudgetNotice').hidden, false);
   assert.equal(elements.get('toast').classList.contains('show'), false);
-  const cleanup = elements.get('reclaimNodesBtn').listeners.get('click');
+  const reclaim = elements.get('reclaimNodesBtn');
+  const viewport = elements.get('viewport');
+  document.activeElement = reclaim;
+  viewport.focus = () => { document.activeElement = viewport; };
+  elements.get('expandAllBtn').focus = () => { document.activeElement = elements.get('expandAllBtn'); };
+  const cleanup = reclaim.listeners.get('click');
   const trimming = cleanup();
+  assert.equal(document.activeElement, viewport);
   assert.equal(elements.get('reclaimNodesBtn').disabled, true);
   assert.equal(elements.get('reclaimNodesBtn').hidden, true);
   assert.match(elements.get('nodeBudgetStatus').textContent, /正在精简/);
   await new Promise(resolve => setTimeout(resolve, 0));
-  const viewport = elements.get('viewport');
   viewport.listeners.get('pointerdown')({target:{closest:()=>null},pointerId:1,clientX:0,clientY:0});
   viewport.listeners.get('pointermove')({clientX:0,clientY:250});
   await new Promise(resolve => setTimeout(resolve, 0));
@@ -1274,6 +1303,7 @@ test('wide files do not prompt automatically; blocked expansion cleanup releases
   assert.match(elements.get('nodeBudgetStatus').textContent, /正在精简/);
   viewport.listeners.get('pointerup')();
   await trimming;
+  assert.equal(document.activeElement, viewport);
   assert.equal(elements.get('reclaimNodesBtn').disabled, false);
   const remaining = elements.get('tree').querySelectorAll('.tree-node').length;
   assert(remaining <= 4000 && remaining > 1);
@@ -1285,6 +1315,38 @@ test('wide files do not prompt automatically; blocked expansion cleanup releases
   await api.expandOne(root);
   const other = api.buildDoc('{"ok":1}', 'small.json', 1); api.add(other); api.activateDoc(other.id);
   assert.equal(elements.get('nodeBudgetNotice').hidden, true);
+});
+
+test('collapsing all from the middle of the tree brings the root back at the current zoom', async () => {
+  const {api,elements,flush} = reader();
+  const doc = api.buildDoc('{"branch":{"a":1}}', 'collapse.json', 1);
+  api.add(doc);
+  api.activateDoc(doc.id);
+  await flush();
+  const tree = elements.get('tree');
+  const root = tree.firstElementChild;
+  const viewport = elements.get('viewport');
+  tree.querySelector = selector => tree.querySelectorAll(selector)[0] ?? null;
+  viewport.getBoundingClientRect = () => ({left:0,top:0,right:800,bottom:600,width:800,height:600});
+  root.getBoundingClientRect = root.firstElementChild.getBoundingClientRect = () => {
+    const {x,y} = api.state().view;
+    return {left:x+30,right:x+130,top:y+30,bottom:y+70,width:100,height:40};
+  };
+  await api.expandAll();
+  elements.get('zoomInBtn').click();
+  const scale = api.state().view.scale;
+  viewport.listeners.get('wheel')({preventDefault(){},deltaX:500,deltaY:1600});
+  assert(root.getBoundingClientRect().bottom < 0);
+  elements.get('collapseAllBtn').click();
+  await flush();
+  assert.equal(tree.querySelectorAll('.tree-node').length, 1);
+  assert.equal(root.classList.contains('open'), false);
+  assert.equal(api.state().view.scale, scale);
+  assert.equal(elements.get('resetViewBtn').textContent, '重置视图');
+  assert.equal(elements.get('canvasDirectionHints').hidden, true);
+  const restored = api.state().view;
+  elements.get('collapseAllBtn').click();
+  assert.deepEqual(api.state().view, restored);
 });
 
 test('bulk expansion starts by the viewport and respects the mounted node budget', async () => {
@@ -1312,7 +1374,13 @@ test('bulk expansion starts by the viewport and respects the mounted node budget
 });
 
 test('bulk expansion keeps an already-open reading node fixed when earlier branches grow', async () => {
-  const {api,elements,flush} = reader();
+  const observers = [];
+  const {api,elements,flush} = reader(new Map(), {IntersectionObserver:class {
+    constructor(callback){ this.callback = callback; observers.push(this); }
+    observe(target){ this.target = target; }
+    unobserve(){}
+    disconnect(){ this.disconnected = true; }
+  }});
   const records = Array.from({length:200}, () => Array.from({length:65}, () => 0));
   const doc = api.buildDoc(JSON.stringify(records), 'reading-position.json', 1);
   api.add(doc);
@@ -1329,8 +1397,7 @@ test('bulk expansion keeps an already-open reading node fixed when earlier branc
   for(const [index, node] of siblings.entries()){
     node.getBoundingClientRect = () => {
       const addedHeight = [...expanded].filter(previous => previous < index).length * 80;
-      const virtualizedHeight = tree.classList.contains('virtualized') ? 180 : 0;
-      const top = index * 40 + addedHeight + virtualizedHeight + api.state().view.y - initialY + lateShift;
+      const top = index * 40 + addedHeight + api.state().view.y - initialY + lateShift;
       return {top, bottom:top + 32, left:30, right:120, width:90, height:32};
     };
     node.firstElementChild.getBoundingClientRect = node.getBoundingClientRect;
@@ -1340,12 +1407,29 @@ test('bulk expansion keeps an already-open reading node fixed when earlier branc
   const top = reading.getBoundingClientRect().top;
   await api.expandAll();
   assert([...expanded].some(index => index < 100));
-  assert(tree.classList.contains('virtualized'));
   assert.equal(reading.getBoundingClientRect().top, top);
   lateShift = 5000;
   await flush();
   assert.equal(reading.getBoundingClientRect().top, top);
   assert.equal(elements.get('canvasDirectionHints').hidden, true);
+
+  const hold = observers.find(observer => observer.target === reading.firstElementChild);
+  assert(hold);
+  assert(elements.get('world').classList.contains('layout-anchored'));
+  assert.equal(elements.get('world').style.top, `${api.state().view.y}px`);
+  assert.equal(elements.get('world').style.transform, 'scale(1)');
+  lateShift += 3000;
+  hold.callback();
+  assert.equal(reading.getBoundingClientRect().top, top);
+
+  elements.get('zoomInBtn').click();
+  assert(hold.disconnected);
+  assert.equal(elements.get('world').classList.contains('layout-anchored'), false);
+  assert.equal(elements.get('world').style.top, '');
+  const afterZoom = api.state().view.y;
+  lateShift += 3000;
+  hold.callback();
+  assert.equal(api.state().view.y, afterZoom);
 });
 
 test('offscreen fog follows separated node projections and marks diagonal content only at a corner', async () => {
@@ -1438,6 +1522,40 @@ test('a card barely visible at any edge still shows where to bring it back', () 
   root.getBoundingClientRect = root.firstElementChild.getBoundingClientRect = smallCard;
   api.syncCanvasLocation();
   assert.equal(hints.hidden, true);
+});
+
+test('return to view falls back to the root when the nearest placeholder has no visible card', async () => {
+  const {api,elements,flush} = reader();
+  const doc = api.buildDoc('{"near":1}', 'skipped.json', 1);
+  api.add(doc);
+  api.activateDoc(doc.id);
+  await flush();
+  const tree = elements.get('tree');
+  await api.expandOne(tree.firstElementChild);
+  const [root, near] = tree.querySelectorAll('.tree-node');
+  const viewport = elements.get('viewport');
+  viewport.getBoundingClientRect = () => ({left:0,top:0,right:800,bottom:600,width:800,height:600});
+  elements.get('zoomInBtn').click();
+  const initial = api.state().view;
+  const bounds = start => () => {
+    const {x,y} = api.state().view;
+    const left = start + x - initial.x;
+    const top = 120 + y - initial.y;
+    return {left, top, right:left + 80, bottom:top + 40, width:80, height:40};
+  };
+  root.getBoundingClientRect = root.firstElementChild.getBoundingClientRect = bounds(-900);
+  near.getBoundingClientRect = bounds(-100);
+  near.firstElementChild.checkVisibility = () => false;
+  const reset = elements.get('resetViewBtn');
+  api.syncCanvasLocation();
+  assert.equal(reset.textContent, '移回视图');
+  reset.click();
+  await flush();
+  assert(Math.abs(root.getBoundingClientRect().left - 360) < .5);
+  assert(Math.abs(root.getBoundingClientRect().top - 280) < .5);
+  assert.equal(api.state().view.scale, initial.scale);
+  assert.equal(reset.textContent, '重置视图');
+  assert.equal(elements.get('canvasDirectionHints').hidden, true);
 });
 
 test('error panel orders compact secondary and primary actions without the full-width primary class', () => {
@@ -1709,6 +1827,9 @@ test('tree session restores the reading card ahead of other branches when layout
     lateShift = 5500;
     intersection.callback();
     assert.equal(restored.getBoundingClientRect().top, 160);
+    restarted.api.saveSession();
+    const savedAgain = JSON.parse(storage.get('json-atlas_session_v1')).docs[`reading.json::${text.length}`];
+    assert.deepEqual(savedAgain.anchor, saved.anchor);
 
     viewport.listeners.get('pointerdown')({target:{closest:()=>null},pointerId:1,clientX:50,clientY:50});
     viewport.listeners.get('pointermove')({clientX:50,clientY:50});
@@ -1917,6 +2038,44 @@ test('default expansion and template restoration both bound wide trees', async (
 });
 
 const nodeKeys = scope => [...scope.querySelectorAll('.tree-node')].map(node => node._key);
+
+test('tree and template keys show escapes while preserving their original identity', async () => {
+  const {api,elements,flush} = reader();
+  const cases = [
+    ['', '""', ['""']],
+    [' ', ' ', [], ' '],
+    ['   ', '   ', [], '   '],
+    [' \t', ' \\t', ['\\t']],
+    [' \n', ' \\n', ['\\n']],
+    ['line\nbreak', 'line\\nbreak', ['\\n']],
+    ['line\\nbreak', 'line\\\\nbreak', ['\\\\']],
+    ['tab\tkey', 'tab\\tkey', ['\\t']],
+    ['quote"key', 'quote\\"key', ['\\"']],
+    ['back\\slash', 'back\\\\slash', ['\\\\']],
+    ['\r\n\u0000\u2028', '\\r\\n\\u0000\\u2028', ['\\r\\n\\u0000\\u2028']]
+  ];
+  const json = JSON.stringify(Object.fromEntries([...cases.map(([key]) => [key, {value:1}]), [' a b ', 1]]));
+  const doc = api.buildDoc(json, 'escaped.json', json.length);
+  api.add(doc); api.activateDoc(doc.id); await flush();
+  api.openEditor();
+  for(const id of ['tree', 'editorTree']){
+    const root = elements.get(id);
+    await root.firstElementChild._ensureChildren();
+    const nodes = root.querySelectorAll('.tree-node');
+    for(const [key, label, escapes, spaces] of cases){
+      const path = encodeDataPath([key]);
+      const node = nodes.find(node => node.dataset.path === path);
+      assert.equal(node._path[0], key);
+      assert.equal(node._keyEl.children.map(part => part.textContent).join(''), label);
+      assert.deepEqual(node._keyEl.querySelectorAll('.node-key-escape').map(part => part.textContent), escapes);
+      assert.deepEqual(node._keyEl.querySelectorAll('.node-key-spaces').map(part => part.textContent), spaces ? [spaces] : []);
+    }
+    const jsonKey = ' a b ';
+    const plain = nodes.find(node => node.dataset.path === encodeDataPath([jsonKey]));
+    assert.equal(plain._keyEl.textContent, jsonKey);
+    assert.equal(plain._keyEl.querySelectorAll('.node-key-spaces').length, 0);
+  }
+});
 
 test('both trees switch array index styles without styling numeric or bracketed object keys', async () => {
   const { api, elements, flush, storage } = reader();
@@ -3158,7 +3317,8 @@ test('copy path works on leaf nodes and copies the exact encoded JSON path', asy
   const {api,elements}=reader(new Map(),{
     navigator:{platform:'Win32',clipboard:{writeText:async text=>copied.push(text)}}
   });
-  const doc=api.buildDoc('{"a.b":1}','path.json',9);api.add(doc);api.activateDoc(doc.id);
+  const json='{"a.b":1,"键名":{"constructor":"自有字段"}}';
+  const doc=api.buildDoc(json,'path.json',json.length);api.add(doc);api.activateDoc(doc.id);
   Object.assign(elements.get('ctxMenu'),{offsetWidth:160,offsetHeight:220});
   const root=elements.get('tree').firstElementChild; await root._ensureChildren();
   const leaf=elements.get('tree').querySelectorAll('.tree-node').find(node=>node.dataset.path==='$["a.b"]');
@@ -3168,6 +3328,16 @@ test('copy path works on leaf nodes and copies the exact encoded JSON path', asy
   assert.equal(elements.get('ctxMenu').style.left,'20px');
   await elements.get('ctxCopyPath').listeners.get('click')();
   assert.deepEqual(copied,['$["a.b"]']);
+  const nodes = () => elements.get('tree').querySelectorAll('.tree-node');
+  await nodes().find(node => node.dataset.path === '$["键名"]')._ensureChildren();
+  const constructor = nodes().find(node => node.dataset.path === '$["键名"].constructor');
+  constructor._card.listeners.get('mouseenter')();
+  assert.equal(elements.get('pathText').textContent, '路径：$["键名"].constructor');
+  assert.equal(valueAt(doc.parsed, constructor._path), '自有字段');
+  assert.throws(() => valueAt({'键名':{}}, constructor._path), /节点已不存在/);
+  elements.get('tree').listeners.get('contextmenu')({target:{closest:()=>({closest:()=>constructor})},clientX:20,clientY:20,preventDefault(){},stopPropagation(){}});
+  await elements.get('ctxCopyPath').listeners.get('click')();
+  assert.deepEqual(copied,['$["a.b"]','$["键名"].constructor']);
 });
 
 test('selecting a card enables Ctrl+C for its full contents, without stealing ordinary text copy', async () => {

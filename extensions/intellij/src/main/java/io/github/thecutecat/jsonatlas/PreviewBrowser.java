@@ -79,13 +79,18 @@ final class PreviewBrowser implements Disposable {
             String nonce = UUID.randomUUID().toString();
             String policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
                 + "script-src 'nonce-" + nonce + "'; worker-src data:; img-src data:; style-src 'unsafe-inline';\">";
-            bridge = bridge.replace("__HOST_THEME__", theme(LafManager.getInstance()))
+            String initialTheme = theme(LafManager.getInstance());
+            bridge = bridge.replace("__HOST_THEME__", initialTheme)
                 .replace("__READY_QUERY__", ready.inject("'ready'"))
                 .replace("__COPY_QUERY__", copy.inject("event.text", "copied", "failed"))
                 .replace("__SETTINGS_QUERY__", settings.inject("'openSettings'"));
             String script = "<script nonce=\"" + nonce + "\">" + bridge + "</script>";
             String locale = "<meta name=\"json-atlas-host-language\" content=\"" + AtlasLanguage.tag() + "\">";
-            browser.loadHTML(html.replace("<head>", "<head>" + policy + locale + script)
+            String loading = AtlasLanguage.text("Reading file…", "正在读取文件…");
+            browser.loadHTML(html.replace("<html ", "<html data-preview-host=\"intellij\" data-theme=\"" + initialTheme + "\" ")
+                .replace("<head>", "<head>" + policy + locale + script)
+                .replace("<p id=\"extensionPreviewStatus\" role=\"status\" hidden></p>",
+                    "<p id=\"extensionPreviewStatus\" role=\"status\">" + loading + "</p>")
                 .replace("<script type=\"module\">", "<script type=\"module\" nonce=\"" + nonce + "\">"), PAGE);
         } catch (RuntimeException error) {
             Disposer.dispose(this);

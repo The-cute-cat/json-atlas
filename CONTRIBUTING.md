@@ -113,7 +113,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --release --locked indexed::benc
 
 发布前核对 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 和 `src-tauri/tauri.conf.json` 中的应用版本，并更新 [CHANGELOG](CHANGELOG.md)。版本号应与标签去掉前缀 `v` 后完全一致，包含预发布后缀。
 
-桌面应用及 IDE 插件的更新日志统一使用简体中文。日常修改插件时，将条目写入对应更新日志的「未发布」章节，正式打包发布时再归入版本章节。见 [VS Code 更新日志](extensions/vscode/CHANGELOG.md)和 [IntelliJ Platform 更新日志](extensions/intellij/CHANGELOG.md)。IntelliJ 的「What's New」由插件更新日志在打包时生成。
+桌面应用及 IDE 插件的更新日志统一使用简体中文。主应用修复记入主更新日志。插件改动记入对应更新日志的「未发布」章节，正式打包发布时再归入版本章节。见 [VS Code 更新日志](extensions/vscode/CHANGELOG.md)和 [IntelliJ Platform 更新日志](extensions/intellij/CHANGELOG.md)。IntelliJ 的「What's New」由插件更新日志在打包时生成。
 
 在 PowerShell 中可执行版本一致性检查：
 
