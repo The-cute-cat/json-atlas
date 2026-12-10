@@ -10,7 +10,7 @@
 [![CI](https://github.com/The-cute-cat/json-atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/The-cute-cat/json-atlas/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](../LICENSE)
 
-[浏览器试用与项目介绍](https://the-cute-cat.github.io/json-atlas/) · [下载 Windows 安装包](https://github.com/The-cute-cat/json-atlas/releases) · [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD) · [反馈问题](https://github.com/The-cute-cat/json-atlas/issues/new/choose)
+[浏览器试用与项目介绍](https://the-cute-cat.github.io/json-atlas/) · [下载桌面版](https://github.com/The-cute-cat/json-atlas/releases) · [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD) · [反馈问题](https://github.com/The-cute-cat/json-atlas/issues/new/choose)
 
 ![JSON Atlas：在树形画布中展开示例接口响应，搜索并定位字段](../assets/screenshots/hero.png)
 
@@ -30,7 +30,7 @@
 
 ### 选择版本
 
-| | Windows 桌面版 | 浏览器版 |
+| | 桌面版 | 浏览器版 |
 | --- | --- | --- |
 | 用途 | 日常本地文件阅读与编辑 | 免安装试用，先从小文件开始 |
 | 文件处理 | 超过阈值时建立磁盘索引，按页读取 | 阈值以内在内存中解析，超过阈值的文件拒绝打开 |
@@ -63,9 +63,11 @@
 
 把 JSON Atlas 从「应用程序」移到废纸篓即可卸载。卸载不会自动清理用户数据；`~/Library/Application Support/io.hopecat.jsonatlas` 和 `~/Library/Caches/io.hopecat.jsonatlas` 等应用专用目录如果存在，可能会保留。
 
-### Linux 测试版
+### Linux 桌面版
 
-面向 x86_64 桌面。在 [Linux 构建工作流](https://github.com/The-cute-cat/json-atlas/actions/workflows/linux.yml)的成功运行中下载并解压 `JSON-Atlas-Linux-x86_64`。Ubuntu、Debian 和 Linux Mint 使用 `sudo apt install './包名.deb'`，Fedora Workstation 使用 `sudo dnf install './包名.rpm'`。Arch Linux 和 openSUSE 可试用 AppImage，在终端用 `chmod +x './文件名.AppImage'` 后直接运行。若系统缺少 FUSE 2，可以用 `./文件名.AppImage --appimage-extract-and-run` 启动。参见[构建与虚拟机验收说明](../CONTRIBUTING.md#linux-x86_64-测试包)。
+从 **0.6.0 正式版**起，[发布页](https://github.com/The-cute-cat/json-atlas/releases)提供 Linux x86_64 桌面安装包。Ubuntu 24.04 / 26.04 LTS、Debian 12 / 13 和 Linux Mint 22.x 使用 `.deb`，用 `sudo apt install './包名.deb'` 安装。Fedora Workstation 44 / 45 使用 `.rpm`，用 `sudo dnf install './包名.rpm'` 安装。
+
+Arch Linux 和 openSUSE Tumbleweed 可试用 AppImage。在终端用 `chmod +x './文件名.AppImage'` 后直接运行。若系统缺少 FUSE 2，可以用 `./文件名.AppImage --appimage-extract-and-run` 启动。带预发布标签的 Linux 下载包用于试用。参见[构建与验收说明](../CONTRIBUTING.md#linux-x86_64-构建与验收)。
 
 ## 快速上手
 

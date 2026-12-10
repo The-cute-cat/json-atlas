@@ -2,6 +2,8 @@
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-ndjson">
     <comment>JSON Lines document</comment>
+    <icon name="io.hopecat.jsonatlas-document-jsonl"/>
+    <generic-icon name="io.hopecat.jsonatlas-document-jsonl"/>
     <sub-class-of type="text/plain"/>
     <glob pattern="*.jsonl"/>
     <glob pattern="*.ndjson"/>

@@ -36,7 +36,11 @@ fn menu_title(title: &'static str, windows_title: &'static str) -> &'static str 
 
 pub fn create(app: &tauri::App) -> tauri::Result<()> {
     let mut config = app.config().app.windows[0].clone();
-    if let Some(monitor) = app.primary_monitor()? {
+    let monitor = match app.primary_monitor()? {
+        Some(monitor) => Some(monitor),
+        None => app.available_monitors()?.into_iter().next(),
+    };
+    if let Some(monitor) = monitor {
         let area = monitor.work_area();
         let (x, y, width, height) = geometry(
             area.position.x,

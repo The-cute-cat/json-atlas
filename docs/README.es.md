@@ -6,7 +6,7 @@
 
 JSON Atlas es una aplicación gratuita y de código abierto para leer y editar archivos locales JSON, JSONL y NDJSON. Despliega respuestas de API y configuraciones, busca claves o valores y edita el código fuente en la vista IDE. El análisis, la indexación y la búsqueda se realizan en tu dispositivo.
 
-[Sitio del proyecto](https://the-cute-cat.github.io/json-atlas/) · [Probar en el navegador](https://the-cute-cat.github.io/json-atlas/app.html) · [Descargar para Windows](https://github.com/The-cute-cat/json-atlas/releases) · [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD) · [Informar de un problema](https://github.com/The-cute-cat/json-atlas/issues/new/choose)
+[Sitio del proyecto](https://the-cute-cat.github.io/json-atlas/) · [Probar en el navegador](https://the-cute-cat.github.io/json-atlas/app.html) · [Descargar la aplicación de escritorio](https://github.com/The-cute-cat/json-atlas/releases) · [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD) · [Informar de un problema](https://github.com/The-cute-cat/json-atlas/issues/new/choose)
 
 ![Respuesta de API de ejemplo en el árbol de JSON Atlas](../assets/screenshots/hero.png)
 
@@ -15,6 +15,8 @@ JSON Atlas es una aplicación gratuita y de código abierto para leer y editar a
 Para Windows 10 y 11 de 64 bits, elige el instalador EXE o MSI. Se requiere Microsoft Edge WebView2. También hay un paquete portátil y una versión para el navegador. La versión de un solo archivo HTML funciona sin conexión. Consulta la [guía de instalación](../README.md#install) para ver los detalles de Windows y de la versión preliminar para equipos Apple Silicon con macOS 15 o posterior.
 
 La versión estable también está disponible en [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD); las actualizaciones las entrega la tienda.
+
+La aplicación de escritorio para Linux x86_64 tiene soporte oficial a partir de la versión estable 0.6.0. Consulta la [guía de instalación](../README.md#install) para ver las distribuciones y los formatos de paquete compatibles.
 
 En el primer inicio, la aplicación usa el primer idioma compatible de tu lista de preferencias. Admite inglés y chino simplificado. Si no encuentra una coincidencia, usa inglés. Puedes cambiar el idioma en **Settings → Appearance and view → Interface language** y volver a abrir la aplicación o recargar la página. En la aplicación de escritorio, abre la configuración desde **Ver → Configuración**. Usa **Archivo → Guardar** o **Guardar como** y **Ver → Buscar**.
 

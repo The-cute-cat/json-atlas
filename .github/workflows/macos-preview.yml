@@ -24,7 +24,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     env:
-      # 仓库默认工具链固定为 Windows MSVC；Mac 任务显式使用本机工具链。
+      # 固定 CI 的 Apple Silicon 工具链。
       RUSTUP_TOOLCHAIN: stable-aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v4

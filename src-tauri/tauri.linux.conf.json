@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "productName": "json-atlas",
   "bundle": {
     "targets": ["deb", "rpm", "appimage"],
-    "icon": ["icons/app.png"],
+    "icon": ["linux/app-32.png", "linux/app-48.png", "linux/app-64.png", "linux/app-128.png", "icons/app.png"],
     "resources": null,
     "category": "Utility",
     "fileAssociations": [
@@ -19,14 +20,24 @@
     ],
     "linux": {
       "deb": {
-        "depends": ["libdbus-1-3", "xdg-utils"],
+        "depends": ["libdbus-1-3", "shared-mime-info", "xdg-utils"],
+        "desktopTemplate": "linux/json-atlas.desktop",
         "files": {
+          "/usr/share/applications/JSON Atlas.desktop": "linux/json-atlas-legacy.desktop",
+          "/usr/share/icons/hicolor/32x32/mimetypes/io.hopecat.jsonatlas-document-jsonl.png": "linux/document-jsonl-32.png",
+          "/usr/share/icons/hicolor/48x48/mimetypes/io.hopecat.jsonatlas-document-jsonl.png": "linux/document-jsonl-48.png",
+          "/usr/share/icons/hicolor/64x64/mimetypes/io.hopecat.jsonatlas-document-jsonl.png": "linux/document-jsonl.png",
           "/usr/share/mime/packages/io.hopecat.jsonatlas.xml": "linux/io.hopecat.jsonatlas.xml"
         }
       },
       "rpm": {
-        "depends": ["dbus-libs", "gtk3", "webkit2gtk4.1", "xdg-utils"],
+        "depends": ["dbus-libs", "gtk3", "shared-mime-info", "webkit2gtk4.1", "xdg-utils"],
+        "desktopTemplate": "linux/json-atlas.desktop",
         "files": {
+          "/usr/share/applications/JSON Atlas.desktop": "linux/json-atlas-legacy.desktop",
+          "/usr/share/icons/hicolor/32x32/mimetypes/io.hopecat.jsonatlas-document-jsonl.png": "linux/document-jsonl-32.png",
+          "/usr/share/icons/hicolor/48x48/mimetypes/io.hopecat.jsonatlas-document-jsonl.png": "linux/document-jsonl-48.png",
+          "/usr/share/icons/hicolor/64x64/mimetypes/io.hopecat.jsonatlas-document-jsonl.png": "linux/document-jsonl.png",
           "/usr/share/mime/packages/io.hopecat.jsonatlas.xml": "linux/io.hopecat.jsonatlas.xml"
         }
       }

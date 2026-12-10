@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=JSON Atlas
+Exec=json-atlas %F
+Icon=json-atlas
+Terminal=false
+NoDisplay=true
+MimeType=application/json;application/x-ndjson;

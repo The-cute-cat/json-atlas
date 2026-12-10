@@ -8,11 +8,13 @@
 
 Windows x64 桌面构建需要 Node.js 26+、Rust MSVC 工具链、Visual Studio C++ Build Tools（包含 Windows SDK）和 WebView2 运行时。Apple Silicon 测试版的构建和验收见下文。
 
-仓库的 `rust-toolchain.toml` 为本项目选择 `stable-x86_64-pc-windows-msvc`，不需要修改系统的默认工具链。执行格式和静态检查前，请确保此工具链已安装 `rustfmt`、`clippy` 组件。
+仓库的 `rust-toolchain.toml` 使用当前 Rustup 主机的 `stable` 工具链。Windows 桌面开发和打包在当前 PowerShell 会话中显式选择 MSVC，系统默认工具链可以保留原有设置。
 
 在仓库根目录执行：
 
 ```powershell
+$env:RUSTUP_TOOLCHAIN = 'stable-x86_64-pc-windows-msvc'
+rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component rustfmt --component clippy
 npm ci
 npm run desktop:dev
 ```
@@ -21,7 +23,7 @@ npm run desktop:dev
 
 ## 检查与构建
 
-以下命令均从仓库根目录运行：
+以下命令均从仓库根目录运行。Windows 桌面检查沿用上面已选择 MSVC 的 PowerShell 会话：
 
 ```powershell
 npm run check
@@ -66,7 +68,7 @@ DMG 输出到 `src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/`。推�
 
 在真实 Mac 上验收：从 DMG 安装并启动；用 Finder 的「打开方式」分别在应用未运行和已运行时打开 JSON / JSONL（含中文、空格和 `#` 的文件名）；检查拖放、搜索、大文件翻页、`⌘O` / `⌘S`、另存为与未保存时退出。切换文件和视图并修改文档，核对菜单中的「保存」「撤销修改」随状态启用或禁用；在树形视图检查 `⌘C` 复制节点，在 IDE 中检查 `⌘Z` 撤销文档，再在搜索框验证剪切、复制、粘贴、全选及文本撤销。只使用测试文件做写回验证，并记录实际验收的 macOS 版本。
 
-### Linux x86_64 测试包
+### Linux x86_64 构建与验收
 
 在 GitHub Actions 手动运行 [Linux x86_64 Packages](https://github.com/The-cute-cat/json-atlas/actions/workflows/linux.yml)，选择包含 Linux 配置的分支。成功后从 **Artifacts** 下载 `JSON-Atlas-Linux-x86_64`。正式版和预发布标签的工作流也会把 `.deb`、`.rpm`、`.AppImage` 上传到发布草稿。
 
@@ -76,15 +78,15 @@ DMG 输出到 `src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/`。推�
 sudo apt-get update
 sudo apt-get install -y build-essential libayatana-appindicator3-dev libdbus-1-dev libfuse2 \
   librsvg2-dev libssl-dev libwebkit2gtk-4.1-dev patchelf pkg-config xdg-utils
-export RUSTUP_TOOLCHAIN=stable-x86_64-unknown-linux-gnu
-rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
 npm ci
 APPIMAGE_EXTRACT_AND_RUN=1 npm run desktop:build -- -- --locked
 ```
 
 产物位于 `src-tauri/target/release/bundle/{deb,rpm,appimage}/`。仅需 Ubuntu 测试包时，可用 `npm run desktop:build -- --bundles deb -- --locked`。
 
-在虚拟机中，Ubuntu 24.04 / 26.04、Debian 12 / 13 和 Linux Mint 22.x 用 `sudo apt install ./包名.deb`，Fedora Workstation 44 / 45 用 `sudo dnf install './包名.rpm'`，Arch Linux 和 openSUSE Tumbleweed 可试用 AppImage。先在 Ubuntu 24.04 验证菜单启动、拖入文件、大 JSON 搜索和翻页、另存为、中文输入。对 DEB 和 RPM，在应用关闭及已运行时都测试文件管理器的「打开方式」，覆盖 `.json`、`.jsonl`、`.ndjson` 和 `.jsonlines`，并记录各发行版实际使用的桌面会话（Wayland 或 X11）。
+从 0.6.0 正式版起，Ubuntu 24.04 / 26.04 LTS、Debian 12 / 13 和 Linux Mint 22.x 使用 DEB，Fedora Workstation 44 / 45 使用 RPM。未来随 Fedora 受维护版本更新测试范围。Arch Linux 和 openSUSE Tumbleweed 可试用 AppImage。
+
+打包工作流在 Ubuntu、Debian 和 Fedora 的容器中安装成品，并用 Xvfb 验证桌面入口可以启动应用和传入 JSON。Linux Mint 22.x 使用 Ubuntu 24.04 软件包基线，需在 Mint 虚拟机中另外验证。公开稳定版草稿前，用虚拟机验证 Wayland 与 X11 下的菜单启动、应用图标、拖拽、中文输入、大文件搜索和翻页以及另存为。应用关闭和已运行时都从文件管理器打开 JSON 和 JSON Lines，确认采用用户已设置的默认打开方式。用 AppImage 验证独立启动与打开文件，并在验收记录中注明发行版、桌面环境和包格式。
 
 ## 项目介绍页与浏览器试用版
 
@@ -146,10 +148,10 @@ node scripts/check-release.js
 
 打标签前可手动运行 **CI** 并勾选「额外构建并校验 Windows 安装包」，检查当前选定提交的 NSIS 和两个语言的 MSI。预检使用当前版本的三段数字生成安装包，方便在预发布阶段验证 WiX 配置。
 
-| 标签 | GitHub Release | Windows 产物 |
-| --- | --- | --- |
-| `vX.Y.Z-alpha.N`、`vX.Y.Z-beta.N`、`vX.Y.Z-rc.N` | 预发布草稿 | NSIS 安装包、免安装 ZIP |
-| `vX.Y.Z` | 正式版草稿 | NSIS 安装包、MSI 安装包、免安装 ZIP |
+| 标签 | GitHub Release | Windows 产物 | Linux 产物 |
+| --- | --- | --- | --- |
+| `vX.Y.Z-alpha.N`、`vX.Y.Z-beta.N`、`vX.Y.Z-rc.N` | 预发布草稿 | NSIS 安装包、免安装 ZIP | DEB、RPM、AppImage 测试包 |
+| `vX.Y.Z` | 正式版草稿 | NSIS 安装包、MSI 安装包、免安装 ZIP | 从 0.6.0 起提供 DEB、RPM、AppImage |
 
 标签包含插件源码时，**Release** 工作流还会构建并上传 `json-atlas-<插件版本>.vsix` 与 `json-atlas-intellij-<插件版本>.zip` 到同一个草稿。插件版本取自各自的构建配置，可以与桌面应用标签不同。重跑早期标签时，仅构建该标签包含的产物。
 

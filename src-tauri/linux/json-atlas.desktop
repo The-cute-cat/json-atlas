@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=JSON Atlas
+{{#if comment}}
+Comment={{comment}}
+{{/if}}
+Exec={{exec}} %F
+Icon={{icon}}
+StartupWMClass=json-atlas
+Terminal=false
+Categories={{categories}}
+{{#if mime_type}}
+MimeType={{mime_type}};
+{{/if}}

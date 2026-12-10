@@ -57,6 +57,8 @@ jobs:
     name: 桌面端编译检查
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v4
 
@@ -72,8 +74,6 @@ jobs:
       - name: 构建前端
         run: npm run build
 
-      # rust-toolchain.toml 已把 channel 固定为 stable-x86_64-pc-windows-msvc，
-      # 与 windows-latest 主机一致，因此这里不再指定 toolchain。
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
@@ -100,6 +100,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.installers
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

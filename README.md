@@ -10,7 +10,7 @@ JSON Atlas is a free, open-source reader and editor for local JSON, JSONL, and N
 [![CI](https://github.com/The-cute-cat/json-atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/The-cute-cat/json-atlas/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-[Project site](https://the-cute-cat.github.io/json-atlas/) · [Try in your browser](https://the-cute-cat.github.io/json-atlas/app.html) · [Download for Windows](https://github.com/The-cute-cat/json-atlas/releases) · [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD) · [Report an issue](https://github.com/The-cute-cat/json-atlas/issues/new/choose)
+[Project site](https://the-cute-cat.github.io/json-atlas/) · [Try in your browser](https://the-cute-cat.github.io/json-atlas/app.html) · [Desktop downloads](https://github.com/The-cute-cat/json-atlas/releases) · [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD) · [Report an issue](https://github.com/The-cute-cat/json-atlas/issues/new/choose)
 
 ![A sample API response on the JSON Atlas tree canvas](assets/screenshots/hero.png)
 
@@ -55,13 +55,15 @@ The desktop app checks GitHub Releases daily for new stable versions. **Check fo
 | Microsoft Store | Windows 10 or 11 (64-bit). Install the stable build from the [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD). Updates are delivered by Microsoft Store, so the in-app check targets GitHub Releases only. |
 | Browser | Open the [browser app](https://the-cute-cat.github.io/json-atlas/app.html). The standalone HTML version can run offline. Saving downloads an edited copy. |
 | macOS preview | Apple silicon and macOS 15 or later. Sign in to GitHub and download the artifact from a successful [preview workflow run](https://github.com/The-cute-cat/json-atlas/actions/workflows/macos-preview.yml). Open the DMG and drag the app into Applications. Gatekeeper may block the preview because it is not notarized. |
-| Linux preview | For x86_64 desktops, download `JSON-Atlas-Linux-x86_64` from a successful [Linux workflow run](https://github.com/The-cute-cat/json-atlas/actions/workflows/linux.yml). Use `.deb` on Ubuntu, Debian or Linux Mint, `.rpm` on Fedora Workstation, or try the AppImage on Arch Linux and openSUSE. See [build and test instructions](CONTRIBUTING.md#linux-x86_64-测试包). |
+| Linux desktop | Official x86_64 support starts with stable 0.6.0. Get the `.deb` for Ubuntu 24.04 / 26.04 LTS, Debian 12 / 13, or Linux Mint 22.x, or the `.rpm` for Fedora Workstation 44 / 45 from [Releases](https://github.com/The-cute-cat/json-atlas/releases). |
 
 If the app reports a missing WebView2 Runtime, install the Evergreen Runtime and try again. [Download WebView2 from Microsoft](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download).
 
 The Windows installers can associate `.json`, `.jsonl`, `.ndjson`, and `.jsonlines` files. The EXE installer offers a choice, while the MSI registers these types. To switch from EXE to MSI, uninstall the EXE installation first; the MSI keeps compatibility with the existing file-type identifier. If another app is set as the default, choose JSON Atlas under Windows *Settings → Apps → Default apps*. MSI uninstallation clears the current user's local settings, reading history, and cache without prompting; upgrades preserve them. Only app-specific directories are cleared, and other Windows users' data is untouched.
 
 The macOS preview is temporary-signed and not notarized; uninstall it by moving the app to Trash. User data under `~/Library/Application Support/io.hopecat.jsonatlas` and `~/Library/Caches/io.hopecat.jsonatlas` may remain.
+
+On Linux, install the DEB with `sudo apt install ./package.deb` or the RPM with `sudo dnf install ./package.rpm`, substituting the downloaded filename. Arch Linux and openSUSE Tumbleweed can try the AppImage. Linux builds with pre-release tags are preview builds. See [Linux build and test instructions](CONTRIBUTING.md#linux-x86_64-构建与验收).
 
 ## Quick start
 

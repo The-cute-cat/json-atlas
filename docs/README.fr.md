@@ -6,7 +6,7 @@
 
 JSON Atlas est une application libre et gratuite qui lit et modifie des fichiers locaux JSON, JSONL et NDJSON. Développez des réponses d’API et des fichiers de configuration, recherchez des clés ou des valeurs et modifiez le texte source dans la vue IDE. L’analyse, l’indexation et la recherche s’exécutent sur votre appareil.
 
-[Site du projet](https://the-cute-cat.github.io/json-atlas/) · [Essayer dans le navigateur](https://the-cute-cat.github.io/json-atlas/app.html) · [Télécharger pour Windows](https://github.com/The-cute-cat/json-atlas/releases) · [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD) · [Signaler un problème](https://github.com/The-cute-cat/json-atlas/issues/new/choose)
+[Site du projet](https://the-cute-cat.github.io/json-atlas/) · [Essayer dans le navigateur](https://the-cute-cat.github.io/json-atlas/app.html) · [Télécharger l’application de bureau](https://github.com/The-cute-cat/json-atlas/releases) · [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD) · [Signaler un problème](https://github.com/The-cute-cat/json-atlas/issues/new/choose)
 
 ![Exemple de réponse d’API affichée dans l’arborescence de JSON Atlas](../assets/screenshots/hero.png)
 
@@ -15,6 +15,8 @@ JSON Atlas est une application libre et gratuite qui lit et modifie des fichiers
 Sous Windows 10 et 11 en 64 bits, choisissez le programme d’installation EXE ou MSI. Microsoft Edge WebView2 est requis. Une version portable et une version navigateur sont également disponibles. Le fichier HTML autonome fonctionne hors ligne. Le [guide d’installation](../README.md#install) détaille les options Windows et la préversion destinée aux Mac équipés d’une puce Apple sous macOS 15 ou ultérieur.
 
 La version stable est également disponible sur le [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD), qui fournit les mises à jour.
+
+L’application de bureau Linux x86_64 est officiellement prise en charge à partir de la version stable 0.6.0. Les distributions et formats de paquets pris en charge figurent dans le [guide d’installation](../README.md#install).
 
 Au premier lancement, l’application utilise la première langue compatible dans votre liste de préférences. Elle prend en charge l’anglais et le chinois simplifié. Si aucune langue ne correspond, elle utilise l’anglais. Vous pouvez changer la langue dans **Settings → Appearance and view → Interface language**, puis rouvrir l’application ou actualiser la page. Dans l’application de bureau, ouvrez les paramètres via **Affichage → Paramètres**. Utilisez **Fichier → Enregistrer** ou **Enregistrer sous**, et **Affichage → Rechercher**.
 

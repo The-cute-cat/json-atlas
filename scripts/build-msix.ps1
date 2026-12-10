@@ -37,11 +37,14 @@ if (-not $makeAppx) {
 }
 
 if (-not $ExecutablePath) {
+    $previousRustToolchain = $env:RUSTUP_TOOLCHAIN
     Push-Location -LiteralPath $repo
     try {
+        $env:RUSTUP_TOOLCHAIN = 'stable-x86_64-pc-windows-msvc'
         & npm.cmd run desktop:build -- --no-bundle -- --locked
         if ($LASTEXITCODE -ne 0) { throw 'Tauri release build failed.' }
     } finally {
+        $env:RUSTUP_TOOLCHAIN = $previousRustToolchain
         Pop-Location
     }
     $ExecutablePath = Join-Path $tauri 'target\release\json-atlas.exe'
