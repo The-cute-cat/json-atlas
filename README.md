@@ -55,6 +55,7 @@ The desktop app checks GitHub Releases daily for new stable versions. **Check fo
 | Microsoft Store | Windows 10 or 11 (64-bit). Install the stable build from the [Microsoft Store](https://apps.microsoft.com/detail/9NXP62ZFCJXD). Updates are delivered by Microsoft Store, so the in-app check targets GitHub Releases only. |
 | Browser | Open the [browser app](https://the-cute-cat.github.io/json-atlas/app.html). The standalone HTML version can run offline. Saving downloads an edited copy. |
 | macOS preview | Apple silicon and macOS 15 or later. Sign in to GitHub and download the artifact from a successful [preview workflow run](https://github.com/The-cute-cat/json-atlas/actions/workflows/macos-preview.yml). Open the DMG and drag the app into Applications. Gatekeeper may block the preview because it is not notarized. |
+| Linux preview | For x86_64 desktops, download `JSON-Atlas-Linux-x86_64` from a successful [Linux workflow run](https://github.com/The-cute-cat/json-atlas/actions/workflows/linux.yml). Use `.deb` on Ubuntu, Debian or Linux Mint, `.rpm` on Fedora Workstation, or try the AppImage on Arch Linux and openSUSE. See [build and test instructions](CONTRIBUTING.md#linux-x86_64-测试包). |
 
 If the app reports a missing WebView2 Runtime, install the Evergreen Runtime and try again. [Download WebView2 from Microsoft](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download).
 
@@ -182,7 +183,7 @@ Open **View → Settings…** and choose **Performance and memory → Large-file
 - The indexed page cache has a fixed budget and prioritizes displayed pages. Search lists up to 1,000 matches. Changing the query or closing the document cancels the background search.
 - Long fields show a preview; a single full-text read or copy is capped at 8 MiB. Search is not subject to this limit.
 - Indexed mode supports at most 128 levels of JSON nesting and field names up to 64 KiB.
-- Release builds target Windows. The browser edition opens only files within the threshold and still loads the whole file into memory. Generate the offline single-file build and the site with `npm run build:single` and `npm run build:site`.
+- The browser edition opens only files within the threshold and still loads the whole file into memory. Generate the offline single-file build and the site with `npm run build:single` and `npm run build:site`.
 
 For installation or usage questions that need a private reply, contact [support@hopecat.dpdns.org](mailto:support@hopecat.dpdns.org). This address is for JSON Atlas user support. Unsolicited promotions, automated bulk mail, spam, and messages unrelated to user support will receive no reply. For security reports, see the [security policy](SECURITY.md).
 

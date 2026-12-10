@@ -66,6 +66,26 @@ DMG 输出到 `src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/`。推�
 
 在真实 Mac 上验收：从 DMG 安装并启动；用 Finder 的「打开方式」分别在应用未运行和已运行时打开 JSON / JSONL（含中文、空格和 `#` 的文件名）；检查拖放、搜索、大文件翻页、`⌘O` / `⌘S`、另存为与未保存时退出。切换文件和视图并修改文档，核对菜单中的「保存」「撤销修改」随状态启用或禁用；在树形视图检查 `⌘C` 复制节点，在 IDE 中检查 `⌘Z` 撤销文档，再在搜索框验证剪切、复制、粘贴、全选及文本撤销。只使用测试文件做写回验证，并记录实际验收的 macOS 版本。
 
+### Linux x86_64 测试包
+
+在 GitHub Actions 手动运行 [Linux x86_64 Packages](https://github.com/The-cute-cat/json-atlas/actions/workflows/linux.yml)，选择包含 Linux 配置的分支。成功后从 **Artifacts** 下载 `JSON-Atlas-Linux-x86_64`。正式版和预发布标签的工作流也会把 `.deb`、`.rpm`、`.AppImage` 上传到发布草稿。
+
+也可以在 Ubuntu 22.04 x86_64 本地打包。先准备 Node.js 26+ 和 Rustup，然后从仓库根目录执行：
+
+```sh
+sudo apt-get update
+sudo apt-get install -y build-essential libayatana-appindicator3-dev libdbus-1-dev libfuse2 \
+  librsvg2-dev libssl-dev libwebkit2gtk-4.1-dev patchelf pkg-config xdg-utils
+export RUSTUP_TOOLCHAIN=stable-x86_64-unknown-linux-gnu
+rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+npm ci
+APPIMAGE_EXTRACT_AND_RUN=1 npm run desktop:build -- -- --locked
+```
+
+产物位于 `src-tauri/target/release/bundle/{deb,rpm,appimage}/`。仅需 Ubuntu 测试包时，可用 `npm run desktop:build -- --bundles deb -- --locked`。
+
+在虚拟机中，Ubuntu 24.04 / 26.04、Debian 12 / 13 和 Linux Mint 22.x 用 `sudo apt install ./包名.deb`，Fedora Workstation 44 / 45 用 `sudo dnf install './包名.rpm'`，Arch Linux 和 openSUSE Tumbleweed 可试用 AppImage。先在 Ubuntu 24.04 验证菜单启动、拖入文件、大 JSON 搜索和翻页、另存为、中文输入。对 DEB 和 RPM，在应用关闭及已运行时都测试文件管理器的「打开方式」，覆盖 `.json`、`.jsonl`、`.ndjson` 和 `.jsonlines`，并记录各发行版实际使用的桌面会话（Wayland 或 X11）。
+
 ## 项目介绍页与浏览器试用版
 
 `site/index.html` 和 `site/style.css` 是介绍页源码，图片放在 `assets/`。截图应来自实际应用，使用 `examples/` 中的虚构数据，避免出现个人目录或真实业务内容。

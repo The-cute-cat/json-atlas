@@ -1,11 +1,14 @@
 // Native title balloons do not inherit the application's theme. Migrate titles
 // as they enter the document, retaining a text-only, keyboard-accessible hint.
+const focusNavigationKeys = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
+
 export function installTooltips(document, window) {
   if(!document.body?.appendChild || !document.querySelectorAll) return;
   const tip = document.createElement('div');
   tip.id = 'appTooltip'; tip.className = 'app-tooltip'; tip.hidden = true;
   tip.setAttribute('role','tooltip'); document.body.appendChild(tip);
   let target = null, timer, describedBy;
+  let keyboardNavigation = false, keyboardTimer;
   const migrateTitle = element => {
     if(element.nodeType !== 1) return;
     if(element.hasAttribute('title')) {
@@ -28,13 +31,17 @@ export function installTooltips(document, window) {
     }
     target = null; describedBy = undefined;
   };
-  const show = element => {
+  const show = (element, keyboard) => {
     if(element === target) return;
     hide();
     if(!element?.dataset.tooltip) return;
     target = element; describedBy = target.getAttribute('aria-describedby');
     timer = window.setTimeout(() => {
-      if(!target?.isConnected || !target.dataset.tooltip) { hide(); return; }
+      if(!target?.isConnected || !target.dataset.tooltip ||
+        (keyboard ? !target.contains(document.activeElement) : !target.matches(':hover'))) {
+        hide();
+        return;
+      }
       tip.textContent = target.dataset.tooltip;
       (target.closest('dialog[open]') || document.body).appendChild(tip);
       tip.hidden = false;
@@ -45,18 +52,29 @@ export function installTooltips(document, window) {
       tip.style.top = `${Math.max(8,Math.min(below + rect.height > window.innerHeight - 8 ? anchor.top - rect.height - 8 : below,window.innerHeight - rect.height - 8))}px`;
     },450);
   };
-  const enter = event => {
+  const enter = (event, keyboard) => {
     const element = event.target.closest?.('[title],[data-tooltip]');
     if(element?.hasAttribute('title')) migrate(element);
-    show(element);
+    show(element, keyboard);
   };
   const leave = event => { if(target && !target.contains(event.relatedTarget)) hide(); };
-  document.addEventListener('pointerover',enter);
+  // Revealing a window or moving a control under a stationary pointer can fire
+  // pointerover without the user hovering over anything.
+  document.addEventListener('pointermove', event => {
+    if(event.isTrusted && event.pointerType !== 'touch' && (event.movementX || event.movementY)) enter(event, false);
+  });
   document.addEventListener('pointerout',leave);
-  document.addEventListener('focusin',enter);
+  document.addEventListener('focusin', event => {
+    if(keyboardNavigation) enter(event, true);
+  });
   document.addEventListener('focusout',leave);
   document.addEventListener('pointerdown',hide,true);
-  document.addEventListener('keydown',hide,true);
+  document.addEventListener('keydown', event => {
+    hide();
+    window.clearTimeout(keyboardTimer);
+    keyboardNavigation = event.isTrusted && focusNavigationKeys.has(event.key);
+    if(keyboardNavigation) keyboardTimer = window.setTimeout(() => { keyboardNavigation = false; }, 0);
+  },true);
   document.addEventListener('scroll',hide,true);
   document.addEventListener('close',hide,true);
   window.addEventListener('resize',hide);

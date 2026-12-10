@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-ndjson">
+    <comment>JSON Lines document</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.jsonl"/>
+    <glob pattern="*.ndjson"/>
+    <glob pattern="*.jsonlines"/>
+  </mime-type>
+</mime-info>

@@ -63,6 +63,10 @@
 
 把 JSON Atlas 从「应用程序」移到废纸篓即可卸载。卸载不会自动清理用户数据；`~/Library/Application Support/io.hopecat.jsonatlas` 和 `~/Library/Caches/io.hopecat.jsonatlas` 等应用专用目录如果存在，可能会保留。
 
+### Linux 测试版
+
+面向 x86_64 桌面。在 [Linux 构建工作流](https://github.com/The-cute-cat/json-atlas/actions/workflows/linux.yml)的成功运行中下载并解压 `JSON-Atlas-Linux-x86_64`。Ubuntu、Debian 和 Linux Mint 使用 `sudo apt install './包名.deb'`，Fedora Workstation 使用 `sudo dnf install './包名.rpm'`。Arch Linux 和 openSUSE 可试用 AppImage，在终端用 `chmod +x './文件名.AppImage'` 后直接运行。若系统缺少 FUSE 2，可以用 `./文件名.AppImage --appimage-extract-and-run` 启动。参见[构建与虚拟机验收说明](../CONTRIBUTING.md#linux-x86_64-测试包)。
+
 ## 快速上手
 
 1. 拖入文件、使用“文件 → 打开文件…”（Ctrl+O），或双击已关联的 JSON / JSONL 文件。

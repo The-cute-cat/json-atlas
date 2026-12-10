@@ -1,0 +1,35 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["deb", "rpm", "appimage"],
+    "icon": ["icons/app.png"],
+    "resources": null,
+    "category": "Utility",
+    "fileAssociations": [
+      {
+        "ext": ["json"],
+        "description": "JSON document",
+        "mimeType": "application/json"
+      },
+      {
+        "ext": ["jsonl", "ndjson", "jsonlines"],
+        "description": "JSON Lines document",
+        "mimeType": "application/x-ndjson"
+      }
+    ],
+    "linux": {
+      "deb": {
+        "depends": ["libdbus-1-3", "xdg-utils"],
+        "files": {
+          "/usr/share/mime/packages/io.hopecat.jsonatlas.xml": "linux/io.hopecat.jsonatlas.xml"
+        }
+      },
+      "rpm": {
+        "depends": ["dbus-libs", "gtk3", "webkit2gtk4.1", "xdg-utils"],
+        "files": {
+          "/usr/share/mime/packages/io.hopecat.jsonatlas.xml": "linux/io.hopecat.jsonatlas.xml"
+        }
+      }
+    }
+  }
+}

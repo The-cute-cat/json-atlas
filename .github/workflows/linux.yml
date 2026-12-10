@@ -1,0 +1,112 @@
+name: Linux x86_64 Packages
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: 构建 Linux x86_64 安装包
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      # 覆盖仓库默认的 Windows MSVC 工具链。
+      RUSTUP_TOOLCHAIN: stable-x86_64-unknown-linux-gnu
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          persist-credentials: false
+
+      # 手动补建旧标签时，仅对已包含 Linux 配置的版本出包。
+      - name: 检查 Linux 打包配置
+        id: source
+        run: |
+          if [[ -f src-tauri/tauri.linux.conf.json ]]; then
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          elif [[ -z "$RELEASE_TAG" ]]; then
+            echo '当前分支缺少 Linux 打包配置' >&2
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.source.outputs.available == 'true'
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: 校验发布版本
+        if: steps.source.outputs.available == 'true' && inputs.tag != ''
+        run: node scripts/check-release.js
+
+      - name: 安装 Linux 构建依赖
+        if: steps.source.outputs.available == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential desktop-file-utils libayatana-appindicator3-dev \
+            libdbus-1-dev libfuse2 librsvg2-dev libssl-dev libwebkit2gtk-4.1-dev patchelf pkg-config rpm xdg-utils
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.source.outputs.available == 'true'
+        with:
+          workspaces: src-tauri
+
+      - name: 检查、测试并构建前端
+        if: steps.source.outputs.available == 'true'
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run build
+
+      - name: Rust 回归测试
+        if: steps.source.outputs.available == 'true'
+        working-directory: src-tauri
+        run: cargo test --locked
+
+      - name: 构建 DEB、RPM 和 AppImage
+        if: steps.source.outputs.available == 'true'
+        # 让 linuxdeploy 的 AppImage 工具在没有可用 FUSE 设备时也能运行。
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: npm run desktop:build -- -- --locked
+
+      - name: 校验并整理安装包
+        if: steps.source.outputs.available == 'true'
+        run: |
+          shopt -s nullglob
+          bundle=src-tauri/target/release/bundle
+          deb=("$bundle"/deb/*.deb)
+          rpm=("$bundle"/rpm/*.rpm)
+          appimage=("$bundle"/appimage/*.AppImage)
+          test "${#deb[@]}" = 1
+          test "${#rpm[@]}" = 1
+          test "${#appimage[@]}" = 1
+          test -s "${deb[0]}"
+          test -s "${rpm[0]}"
+          test -s "${appimage[0]}"
+          test "$(dpkg-deb -f "${deb[0]}" Architecture)" = amd64
+          test "$(rpm -qp --queryformat '%{ARCH}' "${rpm[0]}")" = x86_64
+          dpkg-deb -x "${deb[0]}" "$RUNNER_TEMP/json-atlas-deb"
+          desktop-file-validate "$RUNNER_TEMP/json-atlas-deb"/usr/share/applications/*.desktop
+          chmod +x "${appimage[0]}"
+          "${appimage[0]}" --appimage-offset
+          mkdir linux-packages
+          cp "${deb[0]}" "${rpm[0]}" "${appimage[0]}" linux-packages/
+
+      - uses: actions/upload-artifact@v4
+        if: steps.source.outputs.available == 'true'
+        with:
+          name: JSON-Atlas-Linux-x86_64
+          path: linux-packages/
+          if-no-files-found: error
+          retention-days: 14

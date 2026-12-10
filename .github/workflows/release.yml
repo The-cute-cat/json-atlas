@@ -158,6 +158,8 @@ jobs:
 
             Windows 10/11 需要 WebView2 Runtime（通常已随系统预装）。
 
+            ${{ hashFiles('src-tauri/tauri.linux.conf.json') != '' && 'Linux x86_64 测试包：Ubuntu、Debian 和 Linux Mint 选 `.deb`，Fedora Workstation 选 `.rpm`，Arch Linux 和 openSUSE 可试用 `.AppImage`。' || '' }}
+
             ${{ hashFiles('extensions/vscode/package.json') != '' && 'VS Code 扩展：在「扩展 → … → 从 VSIX 安装」中选择 `json-atlas-*.vsix`。' || '' }}
             ${{ hashFiles('extensions/intellij/build.gradle') != '' && 'IntelliJ Platform 插件：在「Settings → Plugins → ⚙ → Install Plugin from Disk」中选择 `json-atlas-intellij-*.zip`。' || '' }}
 
@@ -201,6 +203,37 @@ jobs:
             if ($packages.Count -ne 1) { throw "应当生成一个 $language MSI 安装包" }
             ./scripts/check-msi.ps1 -Path $packages[0].FullName
           }
+
+  linux:
+    name: 构建 Linux 安装包
+    uses: ./.github/workflows/linux.yml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
+
+  attach-linux:
+    name: 将 Linux 安装包附加到发布草稿
+    needs: [build, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: hashFiles('src-tauri/tauri.linux.conf.json') != ''
+        with:
+          name: JSON-Atlas-Linux-x86_64
+          path: linux-packages
+      - name: 上传 Linux 安装包
+        if: hashFiles('src-tauri/tauri.linux.conf.json') != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$RELEASE_TAG" linux-packages/*.deb linux-packages/*.rpm linux-packages/*.AppImage --clobber
 
   attach-plugins:
     name: 将 IDE 插件附加到发布草稿
