@@ -24,6 +24,9 @@
         "desktopTemplate": "linux/json-atlas.desktop",
         "files": {
           "/usr/share/applications/JSON Atlas.desktop": "linux/json-atlas-legacy.desktop",
+          "/usr/share/icons/hicolor/32x32/mimetypes/io.hopecat.jsonatlas-document.png": "linux/document-32.png",
+          "/usr/share/icons/hicolor/48x48/mimetypes/io.hopecat.jsonatlas-document.png": "linux/document-48.png",
+          "/usr/share/icons/hicolor/64x64/mimetypes/io.hopecat.jsonatlas-document.png": "linux/document-64.png",
           "/usr/share/icons/hicolor/32x32/mimetypes/io.hopecat.jsonatlas-document-jsonl.png": "linux/document-jsonl-32.png",
           "/usr/share/icons/hicolor/48x48/mimetypes/io.hopecat.jsonatlas-document-jsonl.png": "linux/document-jsonl-48.png",
           "/usr/share/icons/hicolor/64x64/mimetypes/io.hopecat.jsonatlas-document-jsonl.png": "linux/document-jsonl.png",
@@ -35,6 +38,9 @@
         "desktopTemplate": "linux/json-atlas.desktop",
         "files": {
           "/usr/share/applications/JSON Atlas.desktop": "linux/json-atlas-legacy.desktop",
+          "/usr/share/icons/hicolor/32x32/mimetypes/io.hopecat.jsonatlas-document.png": "linux/document-32.png",
+          "/usr/share/icons/hicolor/48x48/mimetypes/io.hopecat.jsonatlas-document.png": "linux/document-48.png",
+          "/usr/share/icons/hicolor/64x64/mimetypes/io.hopecat.jsonatlas-document.png": "linux/document-64.png",
           "/usr/share/icons/hicolor/32x32/mimetypes/io.hopecat.jsonatlas-document-jsonl.png": "linux/document-jsonl-32.png",
           "/usr/share/icons/hicolor/48x48/mimetypes/io.hopecat.jsonatlas-document-jsonl.png": "linux/document-jsonl-48.png",
           "/usr/share/icons/hicolor/64x64/mimetypes/io.hopecat.jsonatlas-document-jsonl.png": "linux/document-jsonl.png",

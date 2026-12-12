@@ -1,4 +1,4 @@
-//! Windows uninstall entry point, handled before WebView/single-instance startup.
+//! Installer and command-line cleanup before WebView/single-instance startup.
 use crate::{cache_directory, documents};
 use std::{
     fs, io,
@@ -100,7 +100,16 @@ fn clear_index_caches(local: &Path, roaming: &Path) -> Result<(), String> {
 
 pub fn run() -> Option<i32> {
     let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() != Some(std::ffi::OsStr::new("--msi-cleanup")) {
+    let command = args.next()?;
+    #[cfg(target_os = "linux")]
+    if command == "--clean-index-cache" {
+        return Some(exit_status(if args.next().is_none() {
+            linux_cleanup()
+        } else {
+            Err("Usage: json-atlas --clean-index-cache".into())
+        }));
+    }
+    if command != "--msi-cleanup" {
         return None;
     }
     let mode = args.next();
@@ -126,11 +135,26 @@ pub fn run() -> Option<i32> {
         }
         Ok::<_, String>(())
     })();
+    Some(exit_status(result))
+}
+
+#[cfg(target_os = "linux")]
+fn linux_cleanup() -> Result<(), String> {
+    // Do not run from a root package-manager hook or operate on other accounts.
+    if unsafe { libc::geteuid() } == 0 {
+        return Err("Run this command as the desktop user without sudo.".into());
+    }
+    let cache = dirs::cache_dir().ok_or("Could not resolve the user cache directory.")?;
+    let config = dirs::config_dir().ok_or("Could not resolve the user config directory.")?;
+    clear_index_caches(&data_directory(&cache)?, &data_directory(&config)?)
+}
+
+fn exit_status(result: Result<(), String>) -> i32 {
     match result {
-        Ok(()) => Some(0),
+        Ok(()) => 0,
         Err(error) => {
             eprintln!("{error}");
-            Some(1)
+            1
         }
     }
 }

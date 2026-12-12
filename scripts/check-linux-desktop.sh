@@ -46,6 +46,18 @@ esac
 if ! id atlas-smoke >/dev/null 2>&1; then
   useradd --create-home atlas-smoke
 fi
+# Cleanup must use the desktop user's XDG paths and preserve unrelated files.
+runuser -u atlas-smoke -- env HOME=/home/atlas-smoke \
+  XDG_CACHE_HOME=/home/atlas-smoke/test-cache XDG_CONFIG_HOME=/home/atlas-smoke/test-config \
+  bash -euc '
+    indexes="$XDG_CACHE_HOME/io.hopecat.jsonatlas/indexes"
+    mkdir -p "$indexes"
+    touch "$indexes/12-34-smoke.idx" "$indexes/keep.json"
+    json-atlas --clean-index-cache
+    test ! -e "$indexes/12-34-smoke.idx"
+    test -f "$indexes/keep.json"
+    json-atlas --clean-index-cache
+  '
 # Docker restricts creation of the nested namespaces that WebKit normally uses.
 # This process opens only the test file inside the disposable container.
 runuser -u atlas-smoke -- env HOME=/home/atlas-smoke GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 \

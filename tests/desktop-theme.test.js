@@ -35,3 +35,22 @@ test('native auto menu repaint observes the new process palette, including rapid
     {preference:null,dark:true}, {preference:'light',dark:false}
   ]);
 });
+
+test('GTK handles explicit and system themes without a second native theme write', async () => {
+  const themes = [];
+  const api = runInNewContext(bridge + '\n({updateWindowTheme, settled: () => themeUpdate})', {
+    desktop: true,
+    console: { error: error => { throw error; } },
+    invoke: async (command, { theme }) => {
+      assert.equal(command, 'sync_menu_theme');
+      themes.push(theme);
+      return true;
+    },
+    getCurrentWebviewWindow: () => assert.fail('GTK applied the theme')
+  });
+  api.updateWindowTheme('dark', 'dark');
+  api.updateWindowTheme('system', 'dark');
+  api.updateWindowTheme('light', 'light');
+  await api.settled();
+  assert.deepEqual(themes, ['dark', null, 'light']);
+});

@@ -446,8 +446,44 @@ fn set_document_title(window: tauri::WebviewWindow, name: Option<String>) -> Res
 }
 
 #[tauri::command]
-fn open_release_page() -> Result<(), NativeError> {
+fn linux_update_asset(version: &str) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::utils::{config::BundleType, platform::bundle_type};
+        let segments: Vec<_> = version.split('.').collect();
+        if std::env::consts::ARCH == "x86_64"
+            && segments.len() == 3
+            && segments
+                .iter()
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return match bundle_type() {
+                Some(BundleType::Deb) => Some(format!("json-atlas_{version}_amd64.deb")),
+                Some(BundleType::Rpm) => Some(format!("json-atlas-{version}-1.x86_64.rpm")),
+                Some(BundleType::AppImage) => Some(format!("json-atlas_{version}_amd64.AppImage")),
+                _ => None,
+            };
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = version;
+    None
+}
+
+#[tauri::command]
+fn open_release_page(version: Option<String>) -> Result<(), NativeError> {
     const URL: &str = "https://github.com/The-cute-cat/json-atlas/releases/latest";
+    let url = match version {
+        None => URL.into(),
+        Some(version) => {
+            let asset = linux_update_asset(&version).ok_or_else(|| {
+                NativeError::localized("Invalid update package", "更新软件包无效")
+            })?;
+            format!(
+                "https://github.com/The-cute-cat/json-atlas/releases/download/v{version}/{asset}"
+            )
+        }
+    };
     #[cfg(windows)]
     {
         use std::ptr::null;
@@ -462,7 +498,7 @@ fn open_release_page() -> Result<(), NativeError> {
                 show: i32,
             ) -> isize;
         }
-        let url: Vec<u16> = URL.encode_utf16().chain(Some(0)).collect();
+        let url: Vec<u16> = url.encode_utf16().chain(Some(0)).collect();
         let result = unsafe {
             ShellExecuteW(
                 std::ptr::null_mut(),
@@ -488,7 +524,7 @@ fn open_release_page() -> Result<(), NativeError> {
             "xdg-open"
         };
         let status = std::process::Command::new(program)
-            .arg(URL)
+            .arg(url)
             .status()
             .map_err(|error| error.to_string())?;
         if !status.success() {
@@ -526,6 +562,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             window::create(app)?;
+            #[cfg(target_os = "linux")]
+            menu_theme::linux::init();
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let gate = handle.state::<CacheGate>();
@@ -556,6 +594,7 @@ fn main() {
             menu_theme::sync_menu_theme,
             set_document_title,
             restart_application,
+            linux_update_asset,
             open_release_page
         ])
         .build(tauri::generate_context!())

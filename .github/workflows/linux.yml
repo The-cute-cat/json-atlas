@@ -100,6 +100,13 @@ jobs:
           test -s "${deb[0]}"
           test -s "${rpm[0]}"
           test -s "${appimage[0]}"
+          if [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            # These names are used by the in-app update download.
+            version=${RELEASE_TAG#v}
+            test "${deb[0]##*/}" = "json-atlas_${version}_amd64.deb"
+            test "${rpm[0]##*/}" = "json-atlas-${version}-1.x86_64.rpm"
+            test "${appimage[0]##*/}" = "json-atlas_${version}_amd64.AppImage"
+          fi
           test "$(dpkg-deb -f "${deb[0]}" Architecture)" = amd64
           deb_depends=$(dpkg-deb -f "${deb[0]}" Depends)
           # 每个条目应是直接依赖，允许附带版本约束。
@@ -123,16 +130,13 @@ jobs:
           for path in /usr/share/applications/json-atlas.desktop '/usr/share/applications/JSON Atlas.desktop' \
             /usr/share/mime/packages/io.hopecat.jsonatlas.xml \
             /usr/share/icons/hicolor/{32x32,48x48,64x64,128x128,512x512}/apps/json-atlas.png \
-            /usr/share/icons/hicolor/{32x32,48x48,64x64}/mimetypes/io.hopecat.jsonatlas-document-jsonl.png; do
+            /usr/share/icons/hicolor/{32x32,48x48,64x64}/mimetypes/io.hopecat.jsonatlas-document{,-jsonl}.png; do
             test -s "$deb_root$path"
             grep -Fxq -- "$path" <<< "$rpm_files"
           done
           XDG_DATA_DIRS="$deb_root/usr/share" update-mime-database "$deb_root/usr/share/mime"
           for database in icons generic-icons; do
-            if grep -q '^application/json:' "$deb_root/usr/share/mime/$database"; then
-              echo 'JSON 文件应使用桌面主题提供的图标' >&2
-              exit 1
-            fi
+            grep -Fx 'application/json:io.hopecat.jsonatlas-document' "$deb_root/usr/share/mime/$database"
             grep -Fx 'application/x-ndjson:io.hopecat.jsonatlas-document-jsonl' "$deb_root/usr/share/mime/$database"
           done
           chmod +x "${appimage[0]}"

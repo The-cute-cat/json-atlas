@@ -56,6 +56,7 @@
   "发现新版本 v{}": "New version available: v{}",
   "当前版本 {}": "Current version: {}",
   "正在检查 GitHub Releases…": "Checking GitHub Releases…",
+  "下载新版": "Download update",
   "没有可用的新版本": "No updates available",
   "无法检查更新，请稍后重试": "Could not check for updates. Try again later.",
   "无法打开浏览器，请访问项目的 GitHub Releases 页面": "Could not open the browser. Visit GitHub Releases for this project.",

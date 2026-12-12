@@ -9,10 +9,9 @@ let themeUpdate = Promise.resolve();
 export function updateWindowTheme(theme, resolved) {
   if(!desktop) return;
   themeUpdate = themeUpdate.then(async () => {
-    // MenuTheme::Auto consults the process UX preference while repainting.
-    // Set that preference first, before Tauri schedules the menu repaint.
-    await invoke('sync_menu_theme', { dark:resolved === 'dark' });
-    await getCurrentWebviewWindow().setTheme(theme === 'system' ? null : theme);
+    const nativeTheme = theme === 'system' ? null : theme;
+    const applied = await invoke('sync_menu_theme', { dark: resolved === 'dark', theme: nativeTheme });
+    if (!applied) await getCurrentWebviewWindow().setTheme(nativeTheme);
   }).catch(console.error);
 }
 let menuUpdate = Promise.resolve();
@@ -43,7 +42,8 @@ export const maintainIndexCache = (action, paths = [], destination = null) =>
   invokeDocument('maintain_index_cache', { action, paths, destination });
 export const selectNativeFiles = () => invokeDocument('select_documents');
 export const restartApplication = () => invoke('restart_application');
-export const openReleasePage = () => invoke('open_release_page');
+export const linuxUpdateAsset = version => invoke('linux_update_asset', { version });
+export const openReleasePage = (version = null) => invoke('open_release_page', { version });
 export const saveDocumentCopy = (name, text, originalPath, protectedPaths = [], codeExtension) =>
   invokeDocument('save_document_copy', { name, text, originalPath, protectedPaths, codeExtension });
 export const saveNativeDocument = (path, text, expectedText) => invokeDocument('save_document', { path, text, expectedText });

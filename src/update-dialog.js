@@ -1,6 +1,6 @@
 import { msg, t } from './i18n.js';
 import manifest from '../package.json';
-import { desktop, openReleasePage } from './desktop.js';
+import { desktop, linuxUpdateAsset, openReleasePage } from './desktop.js';
 import { checkLatestRelease } from './releases.js';
 
 const lastCheckKey = 'json-atlas-last-update-check';
@@ -18,7 +18,12 @@ function updatePreference(key, value) {
 
 function fetchUpdate() {
   if (!requestInProgress) {
-    requestInProgress = checkLatestRelease(manifest.version).finally(() => { requestInProgress = null; });
+    requestInProgress = checkLatestRelease(manifest.version).then(async release => {
+      if (!release) return null;
+      const { version, assets } = release;
+      const asset = await linuxUpdateAsset(version).catch(() => null);
+      return { version, download: asset && assets.includes(asset) ? version : null };
+    }).finally(() => { requestInProgress = null; });
   }
   return requestInProgress;
 }
@@ -38,13 +43,16 @@ if (desktop) {
   const releaseButton = document.getElementById('updateOpenRelease');
   const notice = document.getElementById('updateNotice');
   const message = document.getElementById('updateNoticeMessage');
-  let noticeVersion;
+  const noticeOpen = document.getElementById('updateNoticeOpen');
+  let noticeRelease;
+  let checkedRelease;
   let lastCheck = Number(updatePreference(lastCheckKey)) || 0;
   let dismissed = updatePreference(dismissedKey);
 
+  const updateLabel = release => t(release.download ? '下载新版' : '查看发布页');
   const dismissNotice = () => {
     notice.hidden = true;
-    dismissed = noticeVersion;
+    dismissed = noticeRelease.version;
     updatePreference(dismissedKey, dismissed);
   };
   const recordCheck = () => {
@@ -56,11 +64,12 @@ if (desktop) {
     if (!automatic.checked || (elapsed >= 0 && elapsed < day)) return;
     recordCheck();
     try {
-      const version = await fetchUpdate();
-      if (!automatic.checked || !version || version === dismissed) return;
-      noticeVersion = version;
+      const release = await fetchUpdate();
+      if (!automatic.checked || !release || release.version === dismissed) return;
+      noticeRelease = release;
+      noticeOpen.textContent = updateLabel(release);
       notice.hidden = false;
-      message.textContent = msg`发现新版本 v${version}`;
+      message.textContent = msg`发现新版本 v${release.version}`;
     } catch { /* Background checks stay silent when GitHub is unavailable. */ }
   }
 
@@ -76,10 +85,11 @@ if (desktop) {
     releaseButton.hidden = true;
     result.textContent = t('正在检查 GitHub Releases…');
     try {
-      const version = await fetchUpdate();
+      checkedRelease = await fetchUpdate();
       recordCheck();
-      result.textContent = version ? msg`发现新版本 v${version}` : t('没有可用的新版本');
-      releaseButton.hidden = !version;
+      result.textContent = checkedRelease ? msg`发现新版本 v${checkedRelease.version}` : t('没有可用的新版本');
+      if (checkedRelease) releaseButton.textContent = updateLabel(checkedRelease);
+      releaseButton.hidden = !checkedRelease;
     } catch {
       result.textContent = t('无法检查更新，请稍后重试');
     } finally {
@@ -87,10 +97,10 @@ if (desktop) {
     }
   });
   releaseButton.addEventListener('click', () => {
-    openReleasePage().catch(() => { result.textContent = t('无法打开浏览器，请访问项目的 GitHub Releases 页面'); });
+    openReleasePage(checkedRelease?.download).catch(() => { result.textContent = t('无法打开浏览器，请访问项目的 GitHub Releases 页面'); });
   });
-  document.getElementById('updateNoticeOpen').addEventListener('click', () => {
-    openReleasePage().then(dismissNotice).catch(() => { message.textContent = t('无法打开浏览器'); });
+  noticeOpen.addEventListener('click', () => {
+    openReleasePage(noticeRelease.download).then(dismissNotice).catch(() => { message.textContent = t('无法打开浏览器'); });
   });
   document.getElementById('updateNoticeDismiss').addEventListener('click', dismissNotice);
   setTimeout(checkAutomatically, 2500);

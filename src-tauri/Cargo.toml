@@ -29,6 +29,12 @@ tauri-plugin-single-instance = "2"
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = "0.9"
+dirs = "7"
+gtk = "0.18"
+libc = "0.2"
+
 # ---------------------------------------------------------------------------
 # 上游 workaround（勿删）
 #

@@ -1841,6 +1841,9 @@ dependencies = [
 name = "json-atlas"
 version = "0.6.0-beta.1"
 dependencies = [
+ "dbus",
+ "dirs",
+ "gtk",
  "indexmap 1.9.3",
  "libc",
  "memchr",

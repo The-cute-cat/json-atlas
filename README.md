@@ -65,6 +65,10 @@ The macOS preview is temporary-signed and not notarized; uninstall it by moving 
 
 On Linux, install the DEB with `sudo apt install ./package.deb` or the RPM with `sudo dnf install ./package.rpm`, substituting the downloaded filename. Arch Linux and openSUSE Tumbleweed can try the AppImage. Linux builds with pre-release tags are preview builds. See [Linux build and test instructions](CONTRIBUTING.md#linux-x86_64-构建与验收).
 
+When a stable update includes a matching Linux package, **Download update** opens the installer download in your browser. Install the downloaded DEB or RPM over your current version, or replace your AppImage. The package manager or AppImage replacement completes the upgrade.
+
+To remove index caches before uninstalling on Linux, close JSON Atlas and run `json-atlas --clean-index-cache` as your desktop user without sudo. For AppImage, run `./YourFile.AppImage --clean-index-cache` before deleting it. This clears managed indexes in both the default and any configured custom cache directory and preserves your documents and settings. Then remove the package with `sudo apt remove json-atlas` or `sudo dnf remove json-atlas`.
+
 ## Quick start
 
 1. Drop a file onto the app, open it with Ctrl/⌘+O, or double-click an associated JSON / JSONL file. JSONL opens directly as one record per line.

@@ -23,5 +23,12 @@ export async function checkLatestRelease(installed, request = fetch) {
   });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`GitHub HTTP ${response.status}`);
-  return newerRelease(await response.json(), installed);
+  const release = await response.json();
+  const version = newerRelease(release, installed);
+  if (!version) return null;
+  const assets = Array.isArray(release.assets) ? release.assets : [];
+  return {
+    version,
+    assets: assets.filter(asset => asset?.state === 'uploaded').map(asset => asset.name)
+  };
 }

@@ -80,13 +80,94 @@ mod windows {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub mod linux {
+    use dbus::{arg::Variant, blocking::Connection};
+    use gtk::prelude::*;
+    use std::{cell::Cell, time::Duration};
+    use tauri::Theme;
+
+    const DARK_PREFERENCE: &str = "gtk-application-prefer-dark-theme";
+
+    thread_local! {
+        static OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
+    }
+
+    pub fn init() {
+        if let Some(settings) = gtk::Settings::default() {
+            // Tao also listens for desktop portal changes. Keep the explicit
+            // app theme if the system theme changes while the override is set.
+            settings.connect_notify_local(Some(DARK_PREFERENCE), |settings, _| {
+                if let Some(dark) = OVERRIDE.get() {
+                    if settings.is_gtk_application_prefer_dark_theme() != dark {
+                        settings.set_gtk_application_prefer_dark_theme(dark);
+                    }
+                }
+            });
+        }
+    }
+
+    fn system_preference() -> Option<bool> {
+        let connection = Connection::new_session().ok()?;
+        let portal = connection.with_proxy(
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            Duration::from_millis(500),
+        );
+        let (Variant(Variant(scheme)),): (Variant<Variant<u32>>,) = portal
+            .method_call(
+                "org.freedesktop.portal.Settings",
+                "Read",
+                ("org.freedesktop.appearance", "color-scheme"),
+            )
+            .ok()?;
+        match scheme {
+            1 => Some(true),
+            2 => Some(false),
+            _ => None,
+        }
+    }
+
+    pub fn apply(theme: Option<Theme>) {
+        let Some(settings) = gtk::Settings::default() else {
+            return;
+        };
+        let dark = theme.map(|theme| theme == Theme::Dark);
+        let previous = OVERRIDE.replace(dark);
+        if let Some(dark) = dark {
+            settings.set_gtk_application_prefer_dark_theme(dark);
+        } else if previous.is_some() {
+            settings.reset_property(DARK_PREFERENCE);
+            if let Some(dark) = system_preference() {
+                settings.set_gtk_application_prefer_dark_theme(dark);
+            }
+        }
+    }
+}
+
 #[tauri::command]
-pub fn sync_menu_theme(window: tauri::WebviewWindow, dark: bool) -> Result<(), String> {
-    #[cfg(windows)]
-    window
-        .run_on_main_thread(move || windows::apply(dark))
-        .map_err(|e| e.to_string())?;
-    #[cfg(not(windows))]
-    let _ = (window, dark);
-    Ok(())
+pub fn sync_menu_theme(
+    window: tauri::WebviewWindow,
+    theme: Option<tauri::Theme>,
+    dark: bool,
+) -> Result<bool, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = dark;
+        window
+            .run_on_main_thread(move || linux::apply(theme))
+            .map_err(|error| error.to_string())?;
+        Ok(true)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        #[cfg(windows)]
+        window
+            .run_on_main_thread(move || windows::apply(dark))
+            .map_err(|error| error.to_string())?;
+        #[cfg(not(windows))]
+        let _ = (window, dark);
+        let _ = theme;
+        Ok(false)
+    }
 }
