@@ -197,6 +197,16 @@ JSONL 节点编辑后的文本仅保留有效记录，不保留注释、空白�
 
 安装或使用问题若需要私下沟通，可联系 [support@hopecat.dpdns.org](mailto:support@hopecat.dpdns.org)。该邮箱用于 JSON Atlas 用户支持。未经请求的推广、自动化群发、垃圾邮件及与用户支持无关的邮件不予回复。报告安全漏洞请参阅[安全披露说明](../SECURITY.md)。
 
+## Star 历史
+
+<a href="https://www.star-history.com/?repos=the-cute-cat%2Fjson-atlas&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=the-cute-cat/json-atlas&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=the-cute-cat/json-atlas&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=the-cute-cat/json-atlas&type=date&legend=top-left" />
+ </picture>
+</a>
+
 ## 开发
 
 开发环境、构建、测试和贡献说明见 [贡献指南](../CONTRIBUTING.md)。最短启动流程：

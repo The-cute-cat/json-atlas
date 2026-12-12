@@ -45,6 +45,16 @@ Les branches qui contiennent de nombreux éléments se développent par pages. D
 
 Consultez le [guide des fichiers volumineux](guides/large-files.md) (en anglais) pour comprendre la pagination, réutiliser les index et gérer la mémoire.
 
+## Historique des étoiles
+
+<a href="https://www.star-history.com/?repos=the-cute-cat%2Fjson-atlas&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=the-cute-cat/json-atlas&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=the-cute-cat/json-atlas&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=the-cute-cat/json-atlas&type=date&legend=top-left" />
+ </picture>
+</a>
+
 ## Développement et licence
 
 Pour travailler sur la version web, exécutez `npm ci`, puis `npm run dev`. Le [guide de contribution](../CONTRIBUTING.md) décrit la configuration et les tests de l’application de bureau. Les nouveautés figurent dans le [journal des modifications](../CHANGELOG.md).

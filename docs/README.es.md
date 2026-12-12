@@ -43,6 +43,16 @@ Las ramas con muchos elementos se despliegan por páginas. En los árboles grand
 
 Consulta la [guía de archivos grandes](guides/large-files.md) (en inglés) para ver cómo funciona la paginación, reutilizar índices y gestionar la memoria.
 
+## Historial de estrellas
+
+<a href="https://www.star-history.com/?repos=the-cute-cat%2Fjson-atlas&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=the-cute-cat/json-atlas&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=the-cute-cat/json-atlas&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=the-cute-cat/json-atlas&type=date&legend=top-left" />
+ </picture>
+</a>
+
 ## Desarrollo y licencia
 
 Para desarrollar la versión web, ejecuta `npm ci` y después `npm run dev`. La [guía de contribución](../CONTRIBUTING.md) describe cómo preparar y probar la versión de escritorio. Consulta el [registro de cambios](../CHANGELOG.md) para conocer las novedades.

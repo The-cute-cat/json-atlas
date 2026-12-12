@@ -45,6 +45,16 @@ Ctrl/⌘+S で保存し、Ctrl/⌘+Shift+S で別名保存します。デスク�
 
 ページ単位の表示、索引の再利用とメモリ管理については、[大きなファイルのガイド](guides/large-files.md)（英語）を参照してください。
 
+## Star 履歴
+
+<a href="https://www.star-history.com/?repos=the-cute-cat%2Fjson-atlas&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=the-cute-cat/json-atlas&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=the-cute-cat/json-atlas&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=the-cute-cat/json-atlas&type=date&legend=top-left" />
+ </picture>
+</a>
+
 ## 開発とライセンス
 
 ブラウザー版の開発は `npm ci` と `npm run dev` で始められます。デスクトップ版の準備とテストは[コントリビューションガイド](../CONTRIBUTING.md)、更新内容は[変更履歴](../CHANGELOG.md)を参照してください。

@@ -193,6 +193,16 @@ Open **View → Settings…** and choose **Performance and memory → Large-file
 
 For installation or usage questions that need a private reply, contact [support@hopecat.dpdns.org](mailto:support@hopecat.dpdns.org). This address is for JSON Atlas user support. Unsolicited promotions, automated bulk mail, spam, and messages unrelated to user support will receive no reply. For security reports, see the [security policy](SECURITY.md).
 
+## Star History
+
+<a href="https://www.star-history.com/?repos=the-cute-cat%2Fjson-atlas&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=the-cute-cat/json-atlas&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=the-cute-cat/json-atlas&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=the-cute-cat/json-atlas&type=date&legend=top-left" />
+ </picture>
+</a>
+
 ## Development and license
 
 Run `npm ci` then `npm run dev` for browser development. For desktop development, install the prerequisites in the [contribution guide](CONTRIBUTING.md) and run `npm run desktop:dev`.
