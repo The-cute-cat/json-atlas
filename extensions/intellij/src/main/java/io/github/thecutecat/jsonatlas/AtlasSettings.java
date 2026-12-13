@@ -24,7 +24,7 @@ public final class AtlasSettings implements SearchableConfigurable {
     // Retain the key written by earlier plugin versions.
     private static final String KEY = "json.atlas.preview.settings";
     public interface Listener { void changed(); }
-    static final Topic<Listener> CHANGED = Topic.create("JSON Atlas preview settings changed", Listener.class);
+    static final Topic<Listener> CHANGED = Topic.create("JSON Atlas Local preview settings changed", Listener.class);
     private static final List<String> MENU_IDS = List.of("ctxCopyPath", "ctxExpandSubtree", "ctxCollapse",
         "ctxHideNode", "ctxViewFull", "ctxCopy");
     private static final List<String> MENU_LABELS = List.of(AtlasLanguage.text("Copy path", "复制路径"), AtlasLanguage.text("Expand descendants", "展开子树"), AtlasLanguage.text("Collapse descendants", "收起子树"),
@@ -38,7 +38,7 @@ public final class AtlasSettings implements SearchableConfigurable {
     }
 
     @Override public @NotNull String getId() { return "json.atlas.settings"; }
-    @Override public @NotNull String getDisplayName() { return "JSON Atlas"; }
+    @Override public @NotNull String getDisplayName() { return "JSON Atlas Local"; }
 
     @Override
     public JComponent createComponent() {

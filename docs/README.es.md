@@ -18,6 +18,8 @@ La versión estable también está disponible en [Microsoft Store](https://apps.
 
 La aplicación de escritorio para Linux x86_64 tiene soporte oficial a partir de la versión estable 0.6.0. Consulta la [guía de instalación](../README.md#install) para ver las distribuciones y los formatos de paquete compatibles.
 
+Está previsto ofrecer soporte oficial para los complementos JSON Atlas Local de **VS Code** e **IntelliJ Platform** en una futura versión estable. Las versiones preliminares están disponibles en [GitHub Releases](https://github.com/The-cute-cat/json-atlas/releases). Consulta las instrucciones de instalación para [VS Code](../extensions/vscode/README.md) e [IntelliJ Platform](../extensions/intellij/README.md).
+
 En el primer inicio, la aplicación usa el primer idioma compatible de tu lista de preferencias. Admite inglés y chino simplificado. Si no encuentra una coincidencia, usa inglés. Puedes cambiar el idioma en **Settings → Appearance and view → Interface language** y volver a abrir la aplicación o recargar la página. En la aplicación de escritorio, abre la configuración desde **Ver → Configuración**. Usa **Archivo → Guardar** o **Guardar como** y **Ver → Buscar**.
 
 ## Primeros pasos

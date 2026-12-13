@@ -25,7 +25,7 @@ public final class OpenPreviewAction extends DumbAwareAction {
 
     @Override
     public void update(@NotNull AnActionEvent event) {
-        event.getPresentation().setText(AtlasLanguage.text("Open in JSON Atlas", "用 JSON Atlas 打开"));
+        event.getPresentation().setText(AtlasLanguage.text("Open in JSON Atlas Local", "用 JSON Atlas Local 打开"));
         event.getPresentation().setDescription(AtlasLanguage.text("Open a JSON tree preview", "打开 JSON 树形预览"));
         event.getPresentation().setEnabledAndVisible(event.getProject() != null && canPreview(event.getData(CommonDataKeys.VIRTUAL_FILE)));
     }

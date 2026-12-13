@@ -59,7 +59,7 @@ public final class AtlasEditorProvider implements FileEditorProvider, DumbAware 
         private final VirtualFile source;
 
         private PreviewFile(VirtualFile source) {
-            super(source.getName() + " [JSON Atlas]", PlainTextFileType.INSTANCE, "");
+            super(source.getName() + " [JSON Atlas Local]", PlainTextFileType.INSTANCE, "");
             this.source = source;
             setWritable(false);
         }
@@ -83,14 +83,14 @@ public final class AtlasEditorProvider implements FileEditorProvider, DumbAware 
                 Disposer.register(this, preview);
                 return preview.component();
             } catch (Exception error) {
-                LOG.warn("Could not open JSON Atlas preview", error);
-                return new JBLabel(AtlasLanguage.text("Could not open this file in JSON Atlas.", "无法在 JSON Atlas 中打开此文件。"), SwingConstants.CENTER);
+                LOG.warn("Could not open JSON Atlas Local preview", error);
+                return new JBLabel(AtlasLanguage.text("Could not open this file in JSON Atlas Local.", "无法在 JSON Atlas Local 中打开此文件。"), SwingConstants.CENTER);
             }
         }
 
         @Override public @NotNull JComponent getComponent() { return component; }
         @Override public JComponent getPreferredFocusedComponent() { return component; }
-        @Override public @NotNull String getName() { return "JSON Atlas"; }
+        @Override public @NotNull String getName() { return "JSON Atlas Local"; }
         @Override public @NotNull VirtualFile getFile() { return file; }
         @Override public boolean isModified() { return false; }
         @Override public boolean isValid() { return file.isValid(); }

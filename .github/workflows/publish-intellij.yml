@@ -1,0 +1,64 @@
+name: Publish IntelliJ Platform Plugin
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intellij-marketplace
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: 发布 JSON Atlas Local 至 JetBrains Marketplace
+    if: github.event.release.prerelease == false && startsWith(github.event.release.tag_name, 'v') && !contains(github.event.release.tag_name, '-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PLUGIN_XML_ID: io.github.thecutecat.json-atlas
+    steps:
+      - name: 下载正式发布页的插件 ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern 'json-atlas-intellij-*.zip' --dir plugin -- "$RELEASE_TAG"
+      - name: 上传插件到 Marketplace 稳定渠道
+        env:
+          JETBRAINS_MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
+        run: |
+          shopt -s nullglob
+          packages=(plugin/json-atlas-intellij-*.zip)
+          if [[ ${#packages[@]} != 1 || ! -s "${packages[0]}" ]]; then
+            echo '正式发布页应包含一个非空的 IntelliJ 插件 ZIP' >&2
+            exit 1
+          fi
+          package=${packages[0]}
+          version=${package#plugin/json-atlas-intellij-}
+          version=${version%.zip}
+          # 桌面应用更新可能继续使用已上架的插件版本。
+          status=$(curl --silent --show-error --location --range 0-0 --output /dev/null --write-out '%{http_code}' --get \
+            --data-urlencode "pluginId=$PLUGIN_XML_ID" --data-urlencode "version=$version" \
+            https://plugins.jetbrains.com/plugin/download)
+          case "$status" in
+            2??)
+              echo "JetBrains Marketplace 已提供版本 $version"
+              exit 0
+              ;;
+            404) ;;
+            *)
+              echo "查询 Marketplace 插件版本失败，HTTP $status" >&2
+              exit 1
+              ;;
+          esac
+          if [[ -z "$JETBRAINS_MARKETPLACE_TOKEN" ]]; then
+            echo '首次手动上传后，请配置 JETBRAINS_MARKETPLACE_TOKEN' >&2
+            exit 1
+          fi
+          curl --silent --show-error --fail-with-body \
+            --header "Authorization: Bearer $JETBRAINS_MARKETPLACE_TOKEN" \
+            --form-string "xmlId=$PLUGIN_XML_ID" --form "file=@$package" \
+            https://plugins.jetbrains.com/api/updates/upload

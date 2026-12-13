@@ -161,6 +161,8 @@ Windows 安装包与 IDE 插件并行构建，两个任务都成功后才会附�
 
 在 GitHub 上公开正式版草稿后，**Publish VS Code Extension** 工作流会下载该发布页上的 JSON Atlas Local VSIX，再通过 OIDC 上传到 Marketplace。首次发布前，在 Marketplace 的 Trusted Publishing 策略中指定仓库 `The-cute-cat/json-atlas` 和工作流文件 `publish-vscode.yml`，Environment 留空。商店发布失败时，可在 Actions 中重跑该工作流。
 
+IntelliJ 插件首次上架需要登录 [JetBrains Marketplace](https://plugins.jetbrains.com/) 并手动上传 `json-atlas-intellij-<插件版本>.zip`。完成首次上传后，在 JetBrains Marketplace 的 **My Tokens** 创建令牌，并将它存入仓库的 Actions secret `JETBRAINS_MARKETPLACE_TOKEN`。后续 GitHub 正式版公开时，**Publish IntelliJ Platform Plugin** 会把发布页上的同一份 ZIP 提交到 JetBrains Marketplace 的稳定渠道。每次提交新的插件内容时，发布前更新 IntelliJ 插件自己的版本号。JetBrains 审核进度可在插件页面查看。
+
 免安装版 `JSON-Atlas-<tag>-portable.zip` 解压后直接运行 `json-atlas.exe`，依赖系统已安装 WebView2 Runtime。免安装版不注册文件关联、不提供卸载入口，草稿确认时一并验证。不要向仓库提交签名证书或其他凭据。
 
 ## Microsoft Store

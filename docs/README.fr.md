@@ -18,6 +18,8 @@ La version stable est également disponible sur le [Microsoft Store](https://app
 
 L’application de bureau Linux x86_64 est officiellement prise en charge à partir de la version stable 0.6.0. Les distributions et formats de paquets pris en charge figurent dans le [guide d’installation](../README.md#install).
 
+La prise en charge officielle des extensions JSON Atlas Local pour **VS Code** et **IntelliJ Platform** est prévue dans une prochaine version stable. Les préversions sont disponibles sur [GitHub Releases](https://github.com/The-cute-cat/json-atlas/releases). Consultez les instructions d’installation pour [VS Code](../extensions/vscode/README.md) et [IntelliJ Platform](../extensions/intellij/README.md).
+
 Au premier lancement, l’application utilise la première langue compatible dans votre liste de préférences. Elle prend en charge l’anglais et le chinois simplifié. Si aucune langue ne correspond, elle utilise l’anglais. Vous pouvez changer la langue dans **Settings → Appearance and view → Interface language**, puis rouvrir l’application ou actualiser la page. Dans l’application de bureau, ouvrez les paramètres via **Affichage → Paramètres**. Utilisez **Fichier → Enregistrer** ou **Enregistrer sous**, et **Affichage → Rechercher**.
 
 ## Prise en main

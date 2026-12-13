@@ -18,6 +18,8 @@ Windows 10 / 11（64 ビット）では EXE または MSI を選べます。Micr
 
 安定版 0.6.0 から Linux x86_64 デスクトップを正式にサポートします。対象ディストリビューションとパッケージ形式は[インストール手順](../README.md#install)を参照してください。
 
+今後の安定版では、**VS Code** と **IntelliJ Platform** 向けの JSON Atlas Local プラグインを正式にサポートする予定です。現在は [GitHub Releases](https://github.com/The-cute-cat/json-atlas/releases) からプレビュー版を入手できます。[VS Code](../extensions/vscode/README.md) と [IntelliJ Platform](../extensions/intellij/README.md) のインストール手順を参照してください。
+
 初回起動時は、優先言語の一覧から最初に対応する言語を選びます。英語と簡体字中国語に対応し、該当する言語がなければ英語を使います。表示言語は **Settings → Appearance and view → Interface language**で変更でき、アプリの再起動またはページの再読み込み後に反映されます。デスクトップ版では **表示 → 設定**、**ファイル → 保存**、**名前を付けて保存**、**表示 → 検索**を使います。
 
 ## 使い方
