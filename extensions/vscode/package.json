@@ -2,7 +2,7 @@
   "name": "json-atlas-local",
   "displayName": "JSON Atlas Local",
   "description": "Explore and search local JSON and JSON Lines files on a tree canvas.",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "publisher": "The-cute-cat",
   "license": "Apache-2.0",
   "repository": { "type": "git", "url": "https://github.com/The-cute-cat/json-atlas.git" },
