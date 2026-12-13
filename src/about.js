@@ -23,7 +23,6 @@ export function openAbout() {
 
 document.getElementById('aboutClose').addEventListener('click', () => dialog.close());
 document.getElementById('aboutConfirm').addEventListener('click', () => dialog.close());
-document.getElementById('aboutBtn').addEventListener('click', openAbout);
 dialog.addEventListener('click', event => {
   if (event.target !== dialog) return;
   const rect = dialog.getBoundingClientRect();

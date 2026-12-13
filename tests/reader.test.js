@@ -59,6 +59,12 @@ class Element {
   }
   append(...children) { children.forEach(child => this.appendChild(child)); }
   replaceChildren(...children) { this.children.forEach(child => { child.parentElement = null; }); this.children = []; this.append(...children); }
+  contains(node) {
+    for(let current = node; current; current = current.parentElement){
+      if(current === this) return true;
+    }
+    return false;
+  }
   addEventListener(name, handler, capture = false) {
     const previous = this.listeners.get(name);
     if (!previous) {
@@ -1601,6 +1607,12 @@ test('inactive errors and skipped JSONL rows remain marked, including empty file
   assert(elements.get('fileRail').querySelectorAll('.file-slot')[1].classList.contains('error'));
   api.activateDoc(empty.id);
   assert.equal(elements.get('docError').querySelectorAll('.doc-error-actions')[0].children.length, 1);
+  const invalid = api.buildDoc('', 'empty.json', 0);
+  api.add(invalid);
+  api.activateDoc(invalid.id);
+  const invalidTab = elements.get('fileRail').querySelectorAll('.file-slot.active')[0].firstElementChild;
+  assert.match(invalidTab.title, /\nJSON 解析失败： Unexpected end of JSON input$/);
+  assert.match(elements.get('docError').querySelectorAll('.doc-error-body')[0].textContent, /JSON 解析失败：\n/);
 });
 
 test('both canvas zoom controls stop at 100% and the percentage restores zoom around the center', () => {
@@ -3310,6 +3322,161 @@ test('IDE fold icon visibility is optional, immediate and retained after reopeni
   const restored=restarted.elements.get('optIdeFoldAlwaysVisible');
   restored.checked=false;restored.listeners.get('change')({target:restored});
   assert.equal(restarted.elements.get('ideView').classList.contains('ide-fold-always-visible'),false);
+});
+
+test('top tabs reuse open file rows and toolbar preferences restore on restart', () => {
+  const hoverTimers = new Map();
+  const {api,elements,storage} = reader(new Map(), {
+    setTimeout(callback, delay){
+      if(delay === 0 || delay === 80) return setTimeout(callback, delay);
+      const token = Symbol();
+      hoverTimers.set(token, {callback, delay});
+      return token;
+    },
+    clearTimeout(token){
+      hoverTimers.delete(token);
+    }
+  });
+  const doc = api.buildDoc('{"a":1}', 'example.json', 7);
+  api.add(doc);
+  api.activateDoc(doc.id);
+  const rail = elements.get('fileRail');
+  const row = rail.querySelectorAll('.file-slot.active')[0];
+  const add = rail.querySelectorAll('.rail-add')[0];
+  const list = rail.querySelectorAll('.rail-list')[0];
+  const set = (id, property, value) => {
+    const control = elements.get(id);
+    control[property] = value;
+    control.listeners.get('change')({target:control});
+  };
+
+  elements.get('settingsBtn').click();
+  assert.equal(elements.get('optToolbarReveal').disabled, true);
+  set('optRailStyle', 'value', 'tabs');
+  assert(rail.classList.contains('rail-tabs'));
+  assert.equal(rail.parentElement, elements.get('viewer'));
+  assert.equal(rail.querySelectorAll('.file-slot.active')[0], row);
+  assert.equal(row.querySelectorAll('.file-tab-select')[0].tabIndex, 0);
+  assert.equal(add.parentElement, rail);
+
+  set('optToolbarCollapsed', 'checked', true);
+  assert.equal(elements.get('optToolbarReveal').disabled, false);
+  set('optToolbarReveal', 'value', 'button');
+  const isOpen = () => elements.get('toolbarDock').dataset.open === 'true';
+  const reveal = elements.get('toolbarRevealBtn');
+  assert.equal(elements.get('optToolbarHoverDelay').disabled, true);
+  assert.equal(isOpen(), false);
+  reveal.listeners.get('pointerenter')({pointerType:'mouse'});
+  assert.equal(isOpen(), false);
+  reveal.click();
+  assert.equal(isOpen(), true);
+  reveal.click();
+  assert.equal(isOpen(), false);
+
+  const restarted = reader(storage).elements;
+  restarted.get('settingsBtn').click();
+  assert.equal(restarted.get('optRailStyle').value, 'tabs');
+  assert.equal(restarted.get('optToolbarCollapsed').checked, true);
+  assert.equal(restarted.get('optToolbarReveal').value, 'button');
+  assert.equal(restarted.get('toolbarDock').dataset.open, 'false');
+
+  set('optRailStyle', 'value', 'dial');
+  assert.equal(rail.parentElement, elements.get('viewerBody'));
+  assert(rail.classList.contains('rail-dial'));
+  assert.equal(rail.querySelectorAll('.file-slot.active')[0], row);
+  assert.equal(add.parentElement, list);
+  set('optToolbarReveal', 'value', 'hover');
+  assert.equal(elements.get('optToolbarHoverDelay').value, '2');
+  assert.equal(elements.get('optToolbarHoverDelay').disabled, false);
+  const dock = elements.get('toolbarDock');
+  const move = elements.get('viewer').listeners.get('pointermove');
+  move({pointerType:'mouse',clientY:76});
+  assert(dock.classList.contains('toolbar-hover-near'));
+  move({pointerType:'mouse',clientY:102});
+  assert.equal(dock.classList.contains('toolbar-hover-near'), false);
+  reveal.listeners.get('pointerenter')({pointerType:'mouse'});
+  assert.equal(isOpen(), false);
+  assert([...hoverTimers.values()].some(timer => timer.delay === 2000));
+  reveal.listeners.get('pointerleave')();
+  assert(![...hoverTimers.values()].some(timer => timer.delay === 2000));
+  set('optToolbarHoverDelay', 'valueAsNumber', 1.4);
+  assert.equal(JSON.parse(storage.get('json-atlas_settings_v1')).toolbarHoverDelay, 1.4);
+  reveal.listeners.get('pointerenter')({pointerType:'mouse'});
+  const hover = [...hoverTimers.values()].find(timer => timer.delay === 1400);
+  assert(hover);
+  hover.callback();
+  assert.equal(isOpen(), true);
+  set('optToolbarCollapsed', 'checked', false);
+  assert.equal(reveal.hidden, true);
+  assert.equal(isOpen(), true);
+});
+
+test('file bar context actions target the clicked file and confirm a batch before closing anything', async () => {
+  const copied = [];
+  const storage = new Map([['json-atlas_settings_v1', JSON.stringify({railStyle:'tabs'})]]);
+  const {api,elements} = reader(storage, {
+    navigator:{platform:'Win32',clipboard:{writeText:async value => copied.push(value)}}
+  });
+  const first = api.buildDoc('{}', 'first.json', 2);
+  const edited = api.buildDoc('{}', 'edited.json', 2);
+  const last = api.buildDoc('{}', 'last.json', 2);
+  first.path = 'D:/data/first.json';
+  edited.dirty = true;
+  for(const doc of [first, edited, last]) api.add(doc);
+  api.activateDoc(last.id);
+  const rail = elements.get('fileRail');
+  const menu = elements.get('fileTabMenu');
+  const openMenu = doc => {
+    const slot = rail.querySelectorAll('.file-slot').find(item => item.dataset.id === doc.id);
+    slot.listeners.get('contextmenu')({clientX:70,clientY:80,preventDefault(){},stopPropagation(){}});
+    assert.equal(menu.style.display, 'block');
+  };
+  openMenu(first);
+  assert.equal(api.state().doc, last);
+  assert.equal(elements.get('fileTabCloseAfter').textContent, '关闭右侧文件');
+  await elements.get('fileTabCopyPath').listeners.get('click')();
+  assert.deepEqual(copied, ['D:/data/first.json']);
+
+  openMenu(last);
+  assert.equal(elements.get('fileTabCloseAfter').disabled, true);
+  assert.equal(elements.get('fileTabCopyPath').disabled, true);
+  await elements.get('fileTabCopyName').listeners.get('click')();
+  assert.deepEqual(copied, ['D:/data/first.json', 'last.json']);
+
+  openMenu(first);
+  elements.get('fileTabCloseAfter').click();
+  assert.equal(elements.get('discardEditDialog').open, true);
+  elements.get('discardEditCancel').click();
+  await Promise.resolve();
+  assert.deepEqual(Array.from(api.allDocs()), [first, edited, last]);
+
+  openMenu(first);
+  elements.get('fileTabCloseAfter').click();
+  elements.get('discardEditConfirm').click();
+  await Promise.resolve();
+  assert.deepEqual(Array.from(api.allDocs()), [first]);
+  assert.equal(api.state().doc, first);
+
+  api.add(edited);
+  api.activateDoc(edited.id);
+  openMenu(edited);
+  elements.get('fileTabCloseSaved').click();
+  assert.deepEqual(Array.from(api.allDocs()), [edited]);
+  assert.equal(elements.get('discardEditDialog').open, false);
+  assert.equal(edited.dirty, true);
+
+  const style = elements.get('optRailStyle');
+  style.value = 'default';
+  style.listeners.get('change')();
+  openMenu(edited);
+  assert(rail.classList.contains('rail-menu-open'));
+  rail.listeners.get('pointerleave')({relatedTarget:menu});
+  assert.equal(menu.style.display, 'block');
+  menu.listeners.get('pointerleave')({relatedTarget:rail});
+  assert.equal(menu.style.display, 'block');
+  menu.listeners.get('pointerleave')({relatedTarget:elements.get('viewport')});
+  assert.equal(menu.style.display, 'none');
+  assert.equal(rail.classList.contains('rail-menu-open'), false);
 });
 
 test('copy path works on leaf nodes and copies the exact encoded JSON path', async () => {

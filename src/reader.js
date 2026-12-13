@@ -324,12 +324,13 @@ function syncDocumentView(doc, {active, canUseIde, large} = documentViewState(do
   syncDocumentMenu();
 }
 
-function confirmDiscardEdits(appExit = false){
+function confirmDiscardEdits(appExit = false, multipleFiles = false){
   if(discardResolver) return Promise.resolve(false);
   document.getElementById('saveEditsOnClose').hidden = !appExit;
   document.getElementById('discardEditMessage').textContent = appExit
     ? t('关闭应用前，是否保存所有未保存的文件？')
-    : t('关闭后会丢弃工作副本中的修改。可先取消并保存或另存为。');
+    : multipleFiles ? t('所选文件中有未保存的修改。可先取消，再保存或另存为。')
+      : t('关闭后会丢弃工作副本中的修改。可先取消并保存或另存为。');
   document.getElementById('discardEditDialog').showModal();
   return new Promise(resolve => { discardResolver = resolve; });
 }
@@ -698,6 +699,7 @@ const viewportWindow = new ViewportWindow(viewport);
 const pathText = document.getElementById('pathText');
 
 const fileRail = document.getElementById('fileRail');
+const viewerBody = document.getElementById('viewerBody');
 const loadingStatus = document.getElementById('loadingStatus');
 const loadingLabel = document.getElementById('loadingLabel');
 const loadingProgress = document.getElementById('loadingProgress');
@@ -712,6 +714,9 @@ function withIndexTimeEstimate(label, seconds){
 const indexPreviewStatus = document.getElementById('indexPreviewStatus');
 const indexPreviewLabel = document.getElementById('indexPreviewLabel');
 const readerToolbar = document.getElementById('readerToolbar');
+const toolbarDock = document.getElementById('toolbarDock');
+const toolbarSlide = document.getElementById('toolbarSlide');
+const toolbarRevealBtn = document.getElementById('toolbarRevealBtn');
 const docError = document.getElementById('docError');
 
 const zoomOutBtn = document.getElementById('zoomOutBtn');
@@ -1092,28 +1097,43 @@ function activateDoc(id, designPath = null){
 
 /* 关闭某个文档：它的会话随之丢弃；关掉当前文件则自动切到相邻的一份 */
 function closeDoc(id){
-  const idx = docs.findIndex(d => d.id === id);
-  if(idx < 0) return;
+  const doc = docs.find(d => d.id === id);
+  if(doc) return closeFiles([doc]);
+}
 
-  const wasActive = id === activeDocId;
-  const closing = docs[idx];
-  if(closing.dirty){
-    confirmDiscardEdits().then(ok => { if(ok){ closing.dirty = false; closeDoc(id); } });
-    return;
+async function closeFiles(entries){
+  if(!entries.length) return;
+  const keys = new Set(entries.map(railEntryKey));
+  const toClose = () => docs.filter(doc => keys.has(railEntryKey(doc)));
+  let closing = toClose();
+  if(closing.some(doc => doc.dirty)){
+    if(!await confirmDiscardEdits(false, entries.length > 1)) return;
+    // A queued file may have finished opening while the confirmation was shown.
+    closing = toClose();
   }
-  persistDraft(closing);
-  const loading = fileLoads.find(job => job.file.resumeId === id);
-  if(loading) cancelFileLoad(loading);
-  closing.indexRebuild?.abort();
-  closing.source?.dispose({ forget:true });
+  const closingSet = new Set(closing);
+  const closingIds = new Set(closing.map(doc => doc.id));
+  const closingPaths = new Set(closing.filter(doc => doc.path).map(docKey));
+  const pending = fileLoads.filter(job => keys.has(railEntryKey(job)) ||
+    closingIds.has(job.file.resumeId) || closingPaths.has(job.key));
+  if(!closing.length && !pending.length) return;
 
+  const active = activeDoc();
+  const wasActive = closingSet.has(active);
+  const nextIndex = docs.slice(0, docs.indexOf(active ?? closing[0])).filter(doc => !closingSet.has(doc)).length;
   if(wasActive) snapshotDoc();
-  docs.splice(idx, 1);
+  for(const job of pending) cancelFileLoad(job, false);
+  for(const doc of closing){
+    persistDraft(doc, true);
+    doc.indexRebuild?.abort();
+    doc.source?.dispose({forget:true});
+  }
+  docs = docs.filter(doc => !closingSet.has(doc));
 
   if(!docs.length){
     withdrawView();
-  }else if(wasActive || (!activeDoc() && !selectedLoad && loading)){
-    const next = docs[Math.min(idx, docs.length - 1)];
+  }else if(wasActive || (!active && !selectedLoad && pending.length)){
+    const next = docs[Math.min(nextIndex, docs.length - 1)];
     const available = next.unloaded === 'interrupted' ? docs.find(doc => doc.unloaded !== 'interrupted') : next;
     if(!available || (available.unloaded && desktop && available.path)) withdrawView();
     if(available) activateDoc(available.id);
@@ -1125,7 +1145,8 @@ function closeDoc(id){
   saveReopenCopy();
   saveSession();
   syncEditing();
-  showToast(msg`已关闭 ${closing.name}`);
+  if(closing.length === 1) showToast(msg`已关闭 ${closing[0].name}`);
+  else if(closing.length > 1) showToast(msg`已关闭 ${closing.length} 个文件`);
 }
 
 function updateDocHeader(doc){
@@ -1185,14 +1206,21 @@ function railMeta(doc, problem = fileProblem(doc)){
 }
 
 let railPreview = null, railList = null, railPreviewRange = '';
-let railAdd;
+let railAdd, railTabInView, railTabScrollbar;
 const railRows = new Map();
-function setRailFileDetails(doc, tab, meta, text, error){
+function setRailFileDetails(doc, select, meta, text, error){
   if(meta.textContent !== text) meta.textContent = text;
-  const title = `${doc.path || doc.name}\n${text}${error ? '\n' + error : ''}`;
+  const titleLines = [doc.path || doc.name, text];
+  if(error){
+    const prefix = t('JSON 解析失败：\n');
+    titleLines.push(error.startsWith(prefix) ? prefix.trimEnd() + ' ' + error.slice(prefix.length) : error);
+  }
+  const title = titleLines.join('\n');
+  const tab = select.parentElement;
   if(tab.title !== title) tab.title = title;
   const label = `${doc.name}，${text}`;
-  if(tab.getAttribute('aria-label') !== label) tab.setAttribute('aria-label', label);
+  if(select.getAttribute('aria-label') !== label) select.setAttribute('aria-label', label);
+  select.classList.toggle('dirty', !!doc.dirty);
 }
 
 function updateRailFileDetails(doc){
@@ -1200,7 +1228,8 @@ function updateRailFileDetails(doc){
   if(!slot || slot.classList.contains('loading')) return;
   const tab = slot.firstElementChild;
   const problem = fileProblem(doc);
-  setRailFileDetails(doc, tab, tab.querySelectorAll('.file-tab-meta')[0], railMeta(doc, problem), problem.error);
+  const select = tab.firstElementChild;
+  setRailFileDetails(doc, select, select.querySelectorAll('.file-tab-meta')[0], railMeta(doc, problem), problem.error);
 }
 function syncRailDialOverflow(){
   const overflows = fileRail.classList.contains('rail-dial') &&
@@ -1246,7 +1275,82 @@ function createRailScrollControl(direction){
 const railScrollUp = createRailScrollControl(-1);
 const railScrollDown = createRailScrollControl(1);
 
+function railTabScrollMetrics(){
+  const {clientWidth, scrollWidth} = railList;
+  const max = Math.max(0, scrollWidth - clientWidth);
+  const width = max ? Math.min(clientWidth, Math.max(24, clientWidth * (clientWidth / scrollWidth))) : clientWidth;
+  return {max, width, travel:clientWidth - width};
+}
+
+function syncRailTabScrollbar(){
+  const {max, width, travel} = railTabScrollMetrics();
+  railTabScrollbar.hidden = !width || !max;
+  if(railTabScrollbar.hidden) return;
+  const position = Math.max(0, Math.min(max, railList.scrollLeft));
+  railTabScrollbar.style.width = width + 'px';
+  railTabScrollbar.style.transform = `translateX(${position / max * travel}px)`;
+  railTabScrollbar.setAttribute('aria-valuemax', String(max));
+  railTabScrollbar.setAttribute('aria-valuenow', String(Math.round(position)));
+}
+
+function createRailTabScrollbar(){
+  const thumb = document.createElement('div');
+  thumb.className = 'rail-tab-scroll';
+  thumb.hidden = true;
+  thumb.tabIndex = 0;
+  thumb.setAttribute('role', 'scrollbar');
+  thumb.setAttribute('aria-label', t('横向滚动文件标签页'));
+  thumb.setAttribute('aria-controls', railList.id);
+  thumb.setAttribute('aria-orientation', 'horizontal');
+  thumb.setAttribute('aria-valuemin', '0');
+
+  let drag;
+  thumb.addEventListener('pointerdown', event => {
+    if(!event.isPrimary || event.button !== 0) return;
+    event.preventDefault();
+    drag = {id:event.pointerId, x:event.clientX, scrollLeft:railList.scrollLeft};
+    thumb.setPointerCapture(event.pointerId);
+    thumb.dataset.dragging = '';
+  });
+  thumb.addEventListener('pointermove', event => {
+    if(drag?.id !== event.pointerId) return;
+    const {max, travel} = railTabScrollMetrics();
+    if(travel > 0) railList.scrollLeft = drag.scrollLeft + (event.clientX - drag.x) * max / travel;
+  });
+  thumb.addEventListener('lostpointercapture', () => {
+    drag = null;
+    delete thumb.dataset.dragging;
+  });
+  thumb.addEventListener('keydown', event => {
+    const {max} = railTabScrollMetrics();
+    const {scrollLeft, clientWidth} = railList;
+    const positions = {
+      ArrowLeft: scrollLeft - 40,
+      ArrowRight: scrollLeft + 40,
+      PageUp: scrollLeft - clientWidth,
+      PageDown: scrollLeft + clientWidth,
+      Home: 0,
+      End: max
+    };
+    if(!Object.hasOwn(positions, event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    railList.scrollLeft = positions[event.key];
+  });
+  return thumb;
+}
+
 function syncRailPreview(){
+  if(settings.railStyle === 'tabs'){
+    const selected = railList && Array.from(railList.children).find(slot =>
+      slot.classList.contains(selectedLoad ? 'requested' : 'active'));
+    if(selected !== railTabInView && railList?.clientWidth){
+      railTabInView = selected;
+      selected?.scrollIntoView({block:'nearest', inline:'nearest'});
+    }
+    if(railTabScrollbar) syncRailTabScrollbar();
+    return;
+  }
   syncRailDialOverflow();
   if(!railPreview || !railList || !railPreview.clientHeight) return;
   const style = getComputedStyle(fileRail);
@@ -1291,20 +1395,31 @@ function initializeRail(){
   fileRail.appendChild(glass);
 
   const list = document.createElement('div');
+  list.id = 'fileRailList';
   list.className = 'rail-list';
   list.setAttribute('tabindex', '0');
   list.setAttribute('aria-label', t('已打开的文件列表，可滚动'));
+  fileRail.addEventListener('wheel', event => {
+    if(settings.railStyle !== 'tabs' || event.ctrlKey || event.metaKey ||
+      list.scrollWidth <= list.clientWidth) return;
+    if(event.target !== railTabScrollbar && (event.deltaX || event.shiftKey)) return;
+    const delta = event.deltaX || event.deltaY;
+    if(!delta) return;
+    event.preventDefault();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? list.clientWidth : 1;
+    list.scrollLeft += delta * unit;
+  }, {passive:false});
 
   const separator = document.createElement('div');
   separator.className = 'rail-sep';
   list.appendChild(separator);
   /* 末尾的「打开文件」色条：折叠时虚线轮廓，展开后是一行入口 */
-  const addInfo = document.createElement('div');
+  const addInfo = document.createElement('span');
   addInfo.className = 'file-info';
-  const addName = document.createElement('div');
+  const addName = document.createElement('span');
   addName.className = 'file-tab-name';
   addName.textContent = t('打开文件…');
-  const addMeta = document.createElement('div');
+  const addMeta = document.createElement('span');
   addMeta.className = 'file-tab-meta';
   addMeta.textContent = t('可多选，或把文件拖进来');
   addInfo.append(addName, addMeta);
@@ -1313,8 +1428,11 @@ function initializeRail(){
   plus.className = 'file-plus';
   plus.textContent = '＋';
 
-  const addTab = document.createElement('div');
+  const addTab = document.createElement('button');
+  addTab.type = 'button';
   addTab.className = 'file-tab';
+  addTab.tabIndex = settings.railStyle === 'tabs' ? 0 : -1;
+  addTab.setAttribute('aria-label', t('打开更多文件（可多选，也可把文件拖进来）'));
   addTab.append(plus, addInfo);
   addTab.addEventListener('click', () => chooseFiles());
 
@@ -1323,29 +1441,38 @@ function initializeRail(){
   add.inert = indexPreviewActive();
   add.title = t('打开更多文件（可多选，也可把文件拖进来）');
   add.appendChild(addTab);
-  list.appendChild(add);
+  if(settings.railStyle !== 'tabs') list.appendChild(add);
 
   railList = list;
+  railTabScrollbar = createRailTabScrollbar();
+  list.addEventListener('scroll', () => {
+    if(settings.railStyle === 'tabs') syncRailTabScrollbar();
+  });
   railPreview = document.createElement('div');
   railPreview.className = 'rail-preview';
   railPreview.setAttribute('aria-hidden', 'true');
   railPreviewRange = '';
-  fileRail.append(railPreview, railScrollUp, list, railScrollDown);
+  fileRail.append(railPreview, railScrollUp, list, railScrollDown, railTabScrollbar);
+  if(settings.railStyle === 'tabs') fileRail.appendChild(add);
 }
 
 function createRailRow(){
   const slot = document.createElement('div');
   const tab = document.createElement('div');
   tab.className = 'file-tab';
+  const select = document.createElement('button');
+  select.type = 'button';
+  select.className = 'file-tab-select';
+  select.tabIndex = settings.railStyle === 'tabs' ? 0 : -1;
 
   const dot = document.createElement('span');
   dot.className = 'file-dot';
 
-  const info = document.createElement('div');
+  const info = document.createElement('span');
   info.className = 'file-info';
-  const nm = document.createElement('div');
+  const nm = document.createElement('span');
   nm.className = 'file-tab-name';
-  const meta = document.createElement('div');
+  const meta = document.createElement('span');
   meta.className = 'file-tab-meta';
   info.append(nm, meta);
 
@@ -1354,15 +1481,27 @@ function createRailRow(){
   close.className = 'file-close';
   close.textContent = '✕';
   close.title = t('关闭这份文件');
-  const row = { slot, tab, nm, meta };
+  const row = { slot, select, close, nm, meta };
   close.addEventListener('click', e => {
     e.stopPropagation();
-    const {doc, job} = row;
-    if(job) cancelFileLoad(job);
-    if(!doc.file) closeDoc(doc.id);
+    void closeFiles([row.doc]);
   });
 
-  tab.append(dot, info, close);
+  slot.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    openFileTabMenu(row, event.clientX, event.clientY);
+  });
+  slot.addEventListener('keydown', event => {
+    if(event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = event.target.getBoundingClientRect();
+    openFileTabMenu(row, rect.left, rect.bottom, event.target);
+  });
+
+  select.append(dot, info);
+  tab.append(select, close);
   const openFile = () => {
     const {doc, job} = row;
     if(job) prioritizeFileLoad(job);
@@ -1375,6 +1514,13 @@ function createRailRow(){
 
   slot.appendChild(tab);
   return row;
+}
+
+const railEntryKey = entry => entry.loadOrder ?? entry.id;
+function fileRailEntries(){
+  const openKeys = new Set(docs.map(docKey));
+  const pending = fileLoads.filter(job => !job.key || !openKeys.has(job.key));
+  return [...docs, ...pending].sort((a,b) => (a.loadOrder || 0) - (b.loadOrder || 0));
 }
 
 function renderRail(){
@@ -1393,18 +1539,16 @@ function renderRail(){
     return button;
   }));
   if(!railList){
-    applyRailStyle();
     initializeRail();
   }
 
-  const openKeys = new Set(docs.map(docKey));
   const jobsByPath = new Map(fileLoads.filter(job => job.key).map(job => [job.key, job]));
-  const pending = fileLoads.filter(job => !job.key || !openKeys.has(job.key));
-  const entries = [...docs, ...pending].sort((a,b) => (a.loadOrder || 0) - (b.loadOrder || 0));
-  const keys = entries.map(doc => doc.loadOrder ?? doc.id);
+  const entries = fileRailEntries();
+  const keys = entries.map(railEntryKey);
   const visible = new Set(keys);
   for(const [key, row] of railRows){
     if(visible.has(key)) continue;
+    if(row === fileTabMenuRow) closeFileTabMenu();
     row.slot.remove();
     railRows.delete(key);
   }
@@ -1415,7 +1559,7 @@ function renderRail(){
     const key = keys[index];
     const row = railRows.get(key) || createRailRow();
     railRows.set(key, row);
-    const {slot, tab, nm, meta} = row;
+    const {slot, select, close, nm, meta} = row;
     if(slot !== nextSlot) railList.insertBefore(slot, nextSlot);
     nextSlot = slot.nextElementSibling;
 
@@ -1433,17 +1577,20 @@ function renderRail(){
     row.job = job;
     if(slot.className !== className) slot.className = className;
     if(slot.dataset.id !== doc.id) slot.dataset.id = doc.id;
-    if(nm.textContent !== doc.name) nm.textContent = doc.name;
+    if(nm.textContent !== doc.name){
+      nm.textContent = doc.name;
+      close.setAttribute('aria-label', `${t('关闭这份文件')}, ${doc.name}`);
+    }
     if(row.loading !== loading){
       row.loading = loading;
-      if(loading) tab.setAttribute('aria-busy', 'true');
-      else tab.removeAttribute('aria-busy');
+      if(loading) select.setAttribute('aria-busy', 'true');
+      else select.removeAttribute('aria-busy');
     }
     if(row.active !== active){
       row.active = active;
-      tab.setAttribute('aria-current', String(active));
+      select.setAttribute('aria-current', String(active));
     }
-    setRailFileDetails(doc, tab, meta, loading ? t('正在加载…') : railMeta(doc, problem), problem.error);
+    setRailFileDetails(doc, select, meta, loading ? t('正在加载…') : railMeta(doc, problem), problem.error);
   });
 
   railAdd.inert = indexPreviewActive();
@@ -1685,7 +1832,7 @@ function prioritizeFileLoad(job){
   saveReopenCopy();
 }
 
-function cancelFileLoad(job){
+function cancelFileLoad(job, refresh = true){
   const index = fileLoads.indexOf(job);
   if(index < 0) return;
   fileLoads.splice(index, 1);
@@ -1695,8 +1842,10 @@ function cancelFileLoad(job){
     loadingStatus.hidden = true;
   }else job.finish();
   if(!fileLoads.length) wakeBackgroundLoad?.();
-  renderRail();
-  saveReopenCopy();
+  if(refresh){
+    renderRail();
+    saveReopenCopy();
+  }
 }
 
 function waitForBackgroundLoad(){
@@ -3014,6 +3163,11 @@ function collapseAll(){
 
 /* ---------- 选中节点的子树展开 / 收起 ---------- */
 const ctxMenu = document.getElementById('ctxMenu');
+const fileTabMenu = document.getElementById('fileTabMenu');
+const fileTabClose = document.getElementById('fileTabClose');
+const fileTabCloseAfter = document.getElementById('fileTabCloseAfter');
+const fileTabCopyPath = document.getElementById('fileTabCopyPath');
+let fileTabMenuRow = null, fileTabMenuOrigin = null;
 const topicMenu = document.getElementById('topicMenu');
 const topicMenuActions = [
   ['ctxTopicChild','child'], ['ctxTopicSibling','sibling'],
@@ -3108,17 +3262,102 @@ function openMenu(x, y){
   showContextMenu(x, y);
 }
 
-function showContextMenu(x, y){
-  ctxMenu.style.display = 'block';
-  const mw = ctxMenu.offsetWidth;
-  const mh = ctxMenu.offsetHeight;
-  ctxMenu.style.left = Math.max(8, Math.min(x, window.innerWidth - mw - 8)) + 'px';
-  ctxMenu.style.top = Math.max(8, Math.min(y, window.innerHeight - mh - 8)) + 'px';
+function showContextMenu(x, y, menu = ctxMenu){
+  if(menu === ctxMenu) closeMenu();
+  menu.style.display = 'block';
+  menu.style.left = Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8)) + 'px';
 }
 
 function closeMenu(){
   ctxMenu.style.display = 'none';
+  closeFileTabMenu();
 }
+
+function closeFileTabMenu(){
+  if(!fileTabMenuRow) return;
+  delete fileTabMenuRow.slot.dataset.menuTarget;
+  fileRail.classList.remove('rail-menu-open');
+  fileTabMenu.style.display = 'none';
+  fileTabMenuRow = fileTabMenuOrigin = null;
+}
+
+function fileTabTargets(row){
+  const entries = fileRailEntries();
+  const index = entries.findIndex(entry => railEntryKey(entry) === railEntryKey(row.doc));
+  if(index < 0) return null;
+  return {
+    fileTabClose: [entries[index]],
+    fileTabCloseOthers: entries.filter((_, i) => i !== index),
+    fileTabCloseAfter: entries.slice(index + 1),
+    fileTabCloseSaved: entries.filter(entry => !entry.file && !entry.dirty && !entry.temporary),
+    fileTabCloseAll: entries
+  };
+}
+
+function openFileTabMenu(row, x, y, origin = null){
+  const targets = fileTabTargets(row);
+  if(!targets) return;
+  closeMenu();
+  closeMoreMenu();
+  fileTabMenuRow = row;
+  fileTabMenuOrigin = origin;
+  row.slot.dataset.menuTarget = '';
+  fileRail.classList.add('rail-menu-open');
+  fileTabClose.textContent = t(targets.fileTabClose[0].file ? '取消加载' : '关闭文件');
+  fileTabCloseAfter.textContent = t(settings.railStyle === 'tabs' ? '关闭右侧文件' : '关闭下方文件');
+  for(const [id, entries] of Object.entries(targets)) document.getElementById(id).disabled = !entries.length;
+  fileTabCopyPath.disabled = !targets.fileTabClose[0].path;
+  showContextMenu(x, y, fileTabMenu);
+  fileTabClose.focus({preventScroll:true});
+}
+
+function leaveFileTabMenu(event){
+  if(!fileTabMenuRow || fileRail.contains(event.relatedTarget) || fileTabMenu.contains(event.relatedTarget)) return;
+  closeFileTabMenu();
+}
+for(const area of [fileRail, fileTabMenu]){
+  area.addEventListener('pointerleave', event => {
+    if(settings.railStyle !== 'tabs') leaveFileTabMenu(event);
+  });
+}
+fileTabMenu.addEventListener('focusout', leaveFileTabMenu);
+
+for(const id of ['fileTabClose','fileTabCloseOthers','fileTabCloseAfter','fileTabCloseSaved','fileTabCloseAll']){
+  document.getElementById(id).addEventListener('click', () => {
+    const targets = fileTabMenuRow && fileTabTargets(fileTabMenuRow);
+    fileTabMenuOrigin?.focus({preventScroll:true});
+    closeMenu();
+    if(targets) void closeFiles(targets[id]);
+  });
+}
+for(const [id, field] of [['fileTabCopyName','name'],['fileTabCopyPath','path']]){
+  document.getElementById(id).addEventListener('click', async () => {
+    const doc = fileTabMenuRow && fileTabTargets(fileTabMenuRow)?.fileTabClose[0];
+    const text = doc?.[field];
+    fileTabMenuOrigin?.focus({preventScroll:true});
+    closeMenu();
+    if(text) showToast(await copyText(text)
+      ? t(field === 'path' ? '已复制路径' : '已复制文件名') : t('复制失败，请重试'));
+  });
+}
+
+fileTabMenu.addEventListener('keydown', event => {
+  if(event.key === 'Escape'){
+    event.preventDefault();
+    event.stopPropagation();
+    fileTabMenuOrigin?.focus({preventScroll:true});
+    closeMenu();
+    return;
+  }
+  const step = {ArrowUp:-1, ArrowDown:1}[event.key];
+  if(!step) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const buttons = Array.from(fileTabMenu.querySelectorAll('button:not(:disabled)'));
+  const index = buttons.indexOf(document.activeElement);
+  buttons[(index + step + buttons.length) % buttons.length]?.focus({preventScroll:true});
+});
 
 window.addEventListener('resize', closeMenu);
 
@@ -3505,7 +3744,10 @@ let settings = {
   strictJsonl: false,
   limitValueHeight: false,   /* 限制字段内容的最大高度 */
   valueMaxLines: 6,          /* 最大高度（行） */
-  railStyle: 'default',      /* 多文件栏样式：default 贴左侧竖条 / dial 悬浮细线 */
+  railStyle: 'default',
+  toolbarCollapsed: false,
+  toolbarReveal: 'hover',
+  toolbarHoverDelay: 2,
   contextMenu: normalizeContextMenu()
 };
 let template = null;
@@ -3528,6 +3770,9 @@ settings.topicDoubleClick = settings.topicDoubleClick === 'value' ? 'value' : 'r
 settings.theme = normalizeTheme(settings.theme);
 settings.contextMenu = normalizeContextMenu(settings.contextMenu);
 settings.branchLineAction = normalizeBranchLineAction(settings.branchLineAction);
+settings.railStyle = normalizeRailStyle(settings.railStyle);
+settings.toolbarReveal = normalizeToolbarReveal(settings.toolbarReveal);
+settings.toolbarHoverDelay = normalizeToolbarHoverDelay(settings.toolbarHoverDelay);
 const applyTheme = watchTheme(document.documentElement, window.matchMedia?.('(prefers-color-scheme: dark)'), settings.theme,
   (resolved, preference) => updateWindowTheme(preference, resolved));
 function applyReadingTheme(){
@@ -3809,6 +4054,9 @@ const optIndexBase = document.getElementById('optIndexBase');
 const optArrayIndexStyle = document.getElementById('optArrayIndexStyle');
 const optTemporaryHideMode = document.getElementById('optTemporaryHideMode');
 const optRailStyle = document.getElementById('optRailStyle');
+const optToolbarCollapsed = document.getElementById('optToolbarCollapsed');
+const optToolbarReveal = document.getElementById('optToolbarReveal');
+const optToolbarHoverDelay = document.getElementById('optToolbarHoverDelay');
 const optBranchLineAction = document.getElementById('optBranchLineAction');
 const optLegacyTreeLayout = document.getElementById('optLegacyTreeLayout');
 const optLargeFileThreshold = document.getElementById('optLargeFileThreshold');
@@ -4423,7 +4671,8 @@ function openSettings(){
   optIndexBase.value = settings.indexBase === 1 ? '1' : '0';
   optArrayIndexStyle.value = settings.underlineArrayIndexes ? 'underline' : 'brackets';
   optTemporaryHideMode.value = settings.ignoreArrayIndexesOnHide ? 'ignore' : 'exact';
-  optRailStyle.value = settings.railStyle === 'dial' ? 'dial' : 'default';
+  optRailStyle.value = settings.railStyle;
+  syncToolbarSettings();
   optReopenLast.checked = settings.reopenLast;
   optAskSaveOnClose.checked = settings.askSaveOnClose;
   optLowMemoryMode.checked = settings.lowMemoryMode;
@@ -4558,13 +4807,127 @@ optTemporaryHideMode.addEventListener('change', () => {
   changeReadingSetting('ignoreArrayIndexesOnHide', optTemporaryHideMode.value === 'ignore');
 });
 
-/* 多文件栏样式：只切一个类，CSS 负责两套外观，文件列表本身不重建
-   （renderRail 每次渲染时会再同步一次，避免样式与设置脱节） */
-function applyRailStyle(){
-  fileRail.classList.toggle('rail-dial', settings.railStyle === 'dial');
-  fileRail.tabIndex = settings.railStyle === 'dial' ? -1 : 0;
-  syncRailDialOverflow();
+function normalizeRailStyle(value){
+  return value === 'dial' || value === 'tabs' ? value : 'default';
 }
+
+function applyRailStyle(){
+  closeFileTabMenu();
+  clearToolbarHoverHint();
+  const tabs = settings.railStyle === 'tabs';
+  fileRail.classList.toggle('rail-dial', settings.railStyle === 'dial');
+  fileRail.classList.toggle('rail-tabs', tabs);
+  fileRail.tabIndex = settings.railStyle === 'default' ? 0 : -1;
+  if(tabs && fileRail.parentElement !== viewer) viewer.insertBefore(fileRail, viewerBody);
+  if(!tabs && fileRail.parentElement === viewer) viewerBody.insertBefore(fileRail, viewerBody.firstElementChild);
+  const tabIndex = tabs ? 0 : -1;
+  if(railAdd){
+    const addParent = tabs ? fileRail : railList;
+    if(railAdd.parentElement !== addParent) addParent.appendChild(railAdd);
+    railAdd.firstElementChild.tabIndex = tabIndex;
+  }
+  for(const {select} of railRows.values()) select.tabIndex = tabIndex;
+  railTabInView = undefined;
+  syncRailDialOverflow();
+  scheduleRailPreview();
+}
+
+function normalizeToolbarReveal(value){
+  return value === 'button' ? 'button' : 'hover';
+}
+
+function normalizeToolbarHoverDelay(value){
+  return Number.isFinite(value) ? Math.round(clamp(value,0,10) * 10) / 10 : 2;
+}
+
+let toolbarPinned = false, toolbarHoverTimer;
+function cancelToolbarHover(){
+  clearTimeout(toolbarHoverTimer);
+  toolbarHoverTimer = undefined;
+}
+
+function clearToolbarHoverHint(){
+  toolbarDock.classList.remove('toolbar-hover-near');
+}
+
+function setToolbarOpen(open){
+  cancelToolbarHover();
+  if(open) clearToolbarHoverHint();
+  toolbarDock.dataset.open = String(open);
+  toolbarSlide.inert = !open;
+  toolbarRevealBtn.setAttribute('aria-expanded', String(open));
+  toolbarRevealBtn.setAttribute('aria-label', t(open ? '收起顶栏' : '展开顶栏'));
+  if(!open) document.getElementById('moreMenu').classList.remove('open');
+}
+
+function applyToolbarStyle(){
+  clearToolbarHoverHint();
+  const collapse = settings.toolbarCollapsed && !previewHost && !templateEditing;
+  toolbarDock.dataset.reveal = collapse ? settings.toolbarReveal : '';
+  toolbarRevealBtn.hidden = !collapse;
+  toolbarPinned = false;
+  setToolbarOpen(!collapse);
+}
+
+function syncToolbarSettings(){
+  optToolbarCollapsed.checked = settings.toolbarCollapsed;
+  optToolbarReveal.value = settings.toolbarReveal;
+  optToolbarReveal.disabled = !settings.toolbarCollapsed;
+  optToolbarHoverDelay.value = String(settings.toolbarHoverDelay);
+  optToolbarHoverDelay.disabled = !settings.toolbarCollapsed || settings.toolbarReveal !== 'hover';
+}
+
+function scheduleToolbarHover(event){
+  if(toolbarDock.dataset.reveal !== 'hover' || event.pointerType === 'touch' || event.buttons ||
+    toolbarDock.dataset.open === 'true') return;
+  cancelToolbarHover();
+  toolbarHoverTimer = setTimeout(() => setToolbarOpen(true), settings.toolbarHoverDelay * 1000);
+}
+viewer.addEventListener('pointermove', event => {
+  if(toolbarDock.dataset.reveal !== 'hover' || toolbarDock.dataset.open !== 'false' || settings.railStyle === 'tabs') return;
+  if(event.pointerType === 'touch' || event.buttons){
+    clearToolbarHoverHint();
+    return;
+  }
+  const distance = event.clientY - toolbarDock.getBoundingClientRect().bottom;
+  toolbarDock.classList.toggle('toolbar-hover-near', distance >= 0 && distance <= 32);
+}, {capture:true, passive:true});
+viewer.addEventListener('pointerleave', clearToolbarHoverHint);
+toolbarRevealBtn.addEventListener('pointerenter', scheduleToolbarHover);
+toolbarRevealBtn.addEventListener('pointermove', event => {
+  if(event.movementX || event.movementY) scheduleToolbarHover(event);
+});
+toolbarRevealBtn.addEventListener('pointerleave', cancelToolbarHover);
+toolbarRevealBtn.addEventListener('pointerdown', cancelToolbarHover);
+window.addEventListener('blur', () => {
+  cancelToolbarHover();
+  clearToolbarHoverHint();
+});
+toolbarRevealBtn.addEventListener('click', event => {
+  if(toolbarDock.dataset.reveal === 'hover' && event.detail && event.pointerType !== 'touch' &&
+    !toolbarRevealBtn.matches(':focus-visible')) return;
+  toolbarPinned = toolbarDock.dataset.open === 'false';
+  setToolbarOpen(toolbarPinned);
+});
+toolbarDock.addEventListener('pointerleave', () => {
+  cancelToolbarHover();
+  if(toolbarDock.dataset.reveal !== 'hover' || toolbarPinned) return;
+  const focused = document.activeElement;
+  if(focused?.matches(':focus-visible') && toolbarDock.contains(focused)) return;
+  setToolbarOpen(false);
+});
+toolbarDock.addEventListener('focusout', event => {
+  if(toolbarDock.dataset.reveal === 'hover' && !toolbarPinned &&
+    !toolbarDock.contains(event.relatedTarget) && !toolbarDock.matches(':hover')) setToolbarOpen(false);
+});
+toolbarDock.addEventListener('keydown', event => {
+  if(event.key !== 'Escape' || toolbarRevealBtn.hidden || toolbarDock.dataset.open === 'false') return;
+  event.preventDefault();
+  event.stopPropagation();
+  toolbarRevealBtn.focus({preventScroll:true});
+  toolbarPinned = false;
+  setToolbarOpen(false);
+});
 
 function applyTreeLayout(measure = true){
   for(const id of ['tree', 'editorTree']){
@@ -4604,12 +4967,27 @@ optLegacyTreeLayout.addEventListener('change', () => {
 });
 
 optRailStyle.addEventListener('change', () => {
-  settings.railStyle = optRailStyle.value === 'dial' ? 'dial' : 'default';
+  settings.railStyle = normalizeRailStyle(optRailStyle.value);
   saveSettings();
   applyRailStyle();
-  showToast(settings.railStyle === 'dial'
-    ? t('多文件栏已切换为悬浮细线')
-    : t('多文件栏已切换为默认竖条'));
+});
+optToolbarCollapsed.addEventListener('change', () => {
+  settings.toolbarCollapsed = optToolbarCollapsed.checked;
+  syncToolbarSettings();
+  applyToolbarStyle();
+  saveSettings();
+});
+optToolbarReveal.addEventListener('change', () => {
+  settings.toolbarReveal = normalizeToolbarReveal(optToolbarReveal.value);
+  syncToolbarSettings();
+  applyToolbarStyle();
+  saveSettings();
+});
+optToolbarHoverDelay.addEventListener('change', () => {
+  settings.toolbarHoverDelay = normalizeToolbarHoverDelay(optToolbarHoverDelay.valueAsNumber);
+  syncToolbarSettings();
+  cancelToolbarHover();
+  saveSettings();
 });
 
 /* 会话恢复依附于「刷新后继续打开」：上级关掉时联动项不可用 */
@@ -4808,7 +5186,10 @@ settingsImportInput.addEventListener('change', () => {
         strictJsonl: !!s.strictJsonl,
         limitValueHeight: !!s.limitValueHeight,
         valueMaxLines: parseInt(s.valueMaxLines, 10) || 6,
-        railStyle: s.railStyle === 'dial' ? 'dial' : 'default',
+        railStyle: normalizeRailStyle(s.railStyle),
+        toolbarCollapsed: s.toolbarCollapsed === true,
+        toolbarReveal: normalizeToolbarReveal(s.toolbarReveal),
+        toolbarHoverDelay: normalizeToolbarHoverDelay(s.toolbarHoverDelay),
         contextMenu: normalizeContextMenu(s.contextMenu)
       };
 
@@ -4822,6 +5203,7 @@ settingsImportInput.addEventListener('change', () => {
       saveTemplate();
       if(settingsMask.classList.contains('open')) openSettings();
       applyRailStyle();
+      applyToolbarStyle();
       applyContextMenuSettings();
       applyNodeSelectionStyle();
       applyIdeFoldVisibility();
@@ -4842,6 +5224,8 @@ applyTreeLayout();
 applyBranchLineAction();
 applyNodeSelectionStyle();
 applyIdeFoldVisibility();
+applyRailStyle();
+applyToolbarStyle();
 
 let nativeRestore = null;
 
@@ -5008,6 +5392,7 @@ function openEditor(){
   closeMenu();
   if(!findPanel.hidden) closeFindPanel(false);
   templateEditing = true;
+  applyToolbarStyle();
   syncDesignControls();
   syncDocumentMenu();
   enterEditorFind();
@@ -5039,6 +5424,7 @@ function closeEditor(discardChanges = false){
   }
   editorDoc = null;
   templateEditing = false;
+  applyToolbarStyle();
   syncDesignControls();
   syncDocumentMenu();
   if(!findPanel.hidden) closeFindPanel(false);
@@ -6212,7 +6598,7 @@ function saveFindPlacement(){
 function positionFindPanel(x, y){
   if(embeddedPreview || findPanel.hidden) return;
   const width = window.innerWidth, height = window.innerHeight;
-  const toolbarBottom = document.querySelector('.toolbar').getBoundingClientRect().bottom;
+  const toolbarBottom = document.querySelector('.toolbar-dock').getBoundingClientRect().bottom;
   const minTop = Math.max(12, toolbarBottom + 12);
   findPanel.style.maxHeight = `${Math.max(32, height - minTop - 12)}px`;
   const rect = findPanel.getBoundingClientRect();
@@ -6260,7 +6646,8 @@ function closeFindPanel(restoreFocus = true){
   findPanel.hidden = true;
   findDrag = null;
   saveFindPlacement();
-  const target = previewHost ? viewport : templateEditing ? editorSearchInput : returnFindToCanvas && !ideActive ? viewport : quickSearchInput;
+  const target = previewHost ? viewport : templateEditing ? editorSearchInput : returnFindToCanvas && !ideActive ? viewport
+    : toolbarDock.dataset.open === 'false' ? toolbarRevealBtn : quickSearchInput;
   returnFindToCanvas = false;
   if(restoreFocus) target.focus({preventScroll:true});
 }
@@ -6300,7 +6687,7 @@ if(!embeddedPreview){
   if(typeof ResizeObserver !== 'undefined'){
     const observer = new ResizeObserver(() => positionFindPanel());
     observer.observe(findPanel);
-    observer.observe(document.querySelector('.toolbar'));
+    observer.observe(toolbarDock);
   }
 }
 findPanel.addEventListener('keydown', e => {
@@ -7116,7 +7503,7 @@ function initializeShortcutHints(){
     nextMatchBtn:['nextMatch',t('下一个匹配')], prevMatchBtn:['previousMatch',t('上一个匹配')],
     quickNextMatchBtn:['nextMatch',t('下一个匹配')],
     switchViewBtn:['switchView',t('切换树形 / IDE 视图')], editModeBtn:['editMode',t('切换编辑模式')], designModeBtn:['designMode',t('切换设计模式')],
-    resetViewBtn:['resetView',t('重置视图')], aboutBtn:['about',t('关于 JSON Atlas')]
+    resetViewBtn:['resetView',t('重置视图')]
   };
   for(const [id,[action,label]] of Object.entries(buttons)) document.getElementById(id).title = msg`${label}（${shortcutText(action)}）`;
   document.getElementById('redoEditBtn').title += t('。撤销后可以重做，继续编辑会清除重做记录。');

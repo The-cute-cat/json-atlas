@@ -38,7 +38,7 @@ button,input{font:inherit}
   font-size:13px;
 }
 #webMenuBar[hidden],.web-menu-popup[hidden]{display:none}
-[data-preview-host] :is(#landing, #fileRail, #readerToolbar, #ctxEditNode, #updateNotice){display:none!important}
+[data-preview-host] :is(#landing, #fileRail, #toolbarDock, #ctxEditNode, #updateNotice){display:none!important}
 [data-preview-host] #extensionPreviewStatus{margin:24px;color:var(--muted)}
 #webMenuBar:not([hidden]) ~ :is(#landing,#viewer){height:calc(100% - var(--web-menu-height))}
 .web-menu-group{position:relative}
@@ -144,11 +144,23 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   flex-direction:column;
   background:var(--bg);
 }
-.toolbar{
+.toolbar-dock{
   /* Keep toolbar menus above the modeless find window (60), below dialogs (100+). */
   z-index:70;
   position:relative;
   flex:0 0 auto;
+}
+.toolbar-slide{
+  display:grid;
+  grid-template-rows:1fr;
+}
+.toolbar-clip{min-height:0;overflow:clip}
+.toolbar-dock[data-open="false"] .toolbar-slide{grid-template-rows:0fr}
+@media (prefers-reduced-motion:no-preference){
+  .toolbar-slide{transition:grid-template-rows .22s cubic-bezier(.22,.68,.25,1)}
+}
+.toolbar{
+  position:relative;
   min-height:48px;
   padding:7px 12px;
   display:flex;
@@ -158,6 +170,55 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   border-bottom:1px solid var(--border);
   backdrop-filter:blur(18px);
   -webkit-backdrop-filter:blur(18px);
+}
+.toolbar-reveal[hidden]{display:none}
+.toolbar-reveal{
+  display:grid;
+  place-items:center;
+  width:32px;
+  height:16px;
+  padding:0;
+  margin:0 auto;
+  border:1px solid var(--border);
+  border-top:0;
+  border-radius:0 0 6px 6px;
+  background:var(--card);
+  color:var(--muted);
+  cursor:pointer;
+}
+.toolbar-dock:is([data-reveal="button"]:has(+ .rail-tabs),[data-reveal="hover"]:not(:has(+ .rail-tabs))) .toolbar-reveal{
+  position:absolute;
+  inset:100% 0 auto;
+  z-index:1;
+}
+.toolbar-reveal[aria-expanded="true"] svg{transform:rotate(180deg)}
+.toolbar-reveal:is(:hover,:focus-visible){color:var(--accent)}
+.toolbar-reveal:focus-visible{outline-offset:-2px}
+@media (hover:hover) and (pointer:fine){
+  .toolbar-dock[data-reveal="hover"] .toolbar-reveal:not(:focus-visible){
+    width:100%;
+    height:6px;
+    border:0;
+    background:transparent;
+    cursor:default;
+  }
+  .toolbar-dock[data-reveal="hover"] .toolbar-reveal:not(:focus-visible) svg{visibility:hidden}
+  .toolbar-dock[data-reveal="hover"][data-open="false"]:not(:has(+ .rail-tabs)) .toolbar-reveal:not(:focus-visible)::before{
+    content:"";
+    position:absolute;
+    inset:0 0 auto;
+    height:var(--toolbar-hover-hint-height,3px);
+    opacity:var(--toolbar-hover-hint-opacity,0);
+    background:linear-gradient(to bottom,var(--toolbar-hover-hint-color,color-mix(in srgb,var(--accent) 24%,transparent)),transparent);
+    pointer-events:none;
+  }
+  .toolbar-dock.toolbar-hover-near{--toolbar-hover-hint-opacity:1}
+  .toolbar-dock[data-reveal="hover"]:not(:has(+ .rail-tabs)) .toolbar-reveal:not(:focus-visible):hover{height:14px}
+  .toolbar-reveal:hover{
+    --toolbar-hover-hint-height:100%;
+    --toolbar-hover-hint-opacity:1;
+    --toolbar-hover-hint-color:color-mix(in srgb,var(--accent) 22%,transparent);
+  }
 }
 .file-meta{
   min-width:0;
@@ -291,6 +352,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 .loading-details{display:flex;flex-direction:column;gap:7px;min-width:0}
 .loading-details progress{width:100%;height:4px;accent-color:var(--accent);border:0}
 .app-tooltip[hidden]{display:none}
+body:has(#fileRail.rail-menu-open) > .app-tooltip{display:none}
 .app-tooltip{position:fixed;z-index:2000;max-width:min(360px,calc(100vw - 16px));max-height:min(240px,calc(100vh - 16px));box-sizing:border-box;overflow:hidden;padding:8px 11px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);box-shadow:0 4px 18px rgba(0,0,0,.18);font:12px/1.5 system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none;margin:0}
 .loading-spinner{width:20px;height:20px;flex:0 0 20px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:loading-spin .8s linear infinite;will-change:transform}
 @keyframes loading-spin{to{transform:rotate(360deg)}}
@@ -371,7 +433,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   padding:14px var(--rail-padding-right) 14px 10px;
   transition:width .34s cubic-bezier(.22,1,.36,1);
 }
-.file-rail:is(:hover,:focus-visible,:has(:focus-visible)){width:var(--rail-expanded-width)}
+.file-rail:is(:hover,:focus-visible,:has(:focus-visible),.rail-menu-open){width:var(--rail-expanded-width)}
 /* 毛玻璃底只在展开时浮出：折叠状态下侧栏完全透明，只剩那几根色条 */
 .rail-glass{
   position:absolute;
@@ -384,7 +446,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   visibility:hidden;
   pointer-events:none;
 }
-.file-rail:is(:hover,:focus-visible,:has(:focus-visible)) .rail-glass{visibility:visible}
+.file-rail:is(:hover,:focus-visible,:has(:focus-visible),.rail-menu-open) .rail-glass{visibility:visible}
 .rail-list{
   position:relative;
   display:flex;
@@ -401,9 +463,9 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   pointer-events:none;
 }
 .file-rail.rail-dial .rail-preview{display:none}
-.file-rail:is(:hover,:focus-visible,:has(:focus-visible)) .rail-preview{visibility:hidden}
+.file-rail:is(:hover,:focus-visible,:has(:focus-visible),.rail-menu-open) .rail-preview{visibility:hidden}
 /* The expanded list has its own scrollport above the status bar. */
-.file-rail:not(.rail-dial) .rail-list{
+.file-rail:not(.rail-dial,.rail-tabs) .rail-list{
   position:absolute;
   inset:14px var(--rail-padding-right) 14px 10px;
   visibility:hidden;
@@ -413,12 +475,13 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   scrollbar-width:thin;
   scrollbar-color:rgba(60,60,67,.24) transparent;
 }
-.file-rail:not(.rail-dial):is(:hover,:focus-visible,:has(:focus-visible)) .rail-list{visibility:visible}
+.file-rail:not(.rail-dial,.rail-tabs):is(:hover,:focus-visible,:has(:focus-visible),.rail-menu-open) .rail-list{visibility:visible}
 .file-slot,.rail-preview-slot{
   position:relative;
   flex:0 0 auto;
 }
 #viewer.pending-files .toolbar > :not(#newAnotherBtn,#openAnotherBtn),
+#viewer.pending-files #moreMenu,
 #viewer.pending-files #zoomDock,
 #viewer.pending-files .statusbar{visibility:hidden}
 /* 折叠 = 一根小长方形圆角色条；展开 = 一行标签，宽度由侧栏宽度带动 */
@@ -430,6 +493,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   width:100%;
   height:var(--rail-preview-row-height);
   padding:0;
+  border:0;
   border-radius:999px;
   overflow:hidden;
   background:rgba(60,60,67,.24);
@@ -465,7 +529,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 :is(.file-slot,.rail-preview-slot):is(.error,.warning) .file-tab::before{background:#ff9f0a;opacity:1}
 :is(.file-slot,.rail-preview-slot).active .file-tab::before{background:var(--accent);opacity:1}
 :is(.file-slot,.rail-preview-slot):is(.error,.warning) .file-tab{background:rgba(255,159,10,.3)}
-.file-rail:not(.rail-dial):is(:hover,:focus-visible,:has(:focus-visible)) .file-slot:is(.error,.warning) .file-tab{background:rgba(255,159,10,.09)}
+.file-rail:not(.rail-dial,.rail-tabs):is(:hover,:focus-visible,:has(:focus-visible),.rail-menu-open) .file-slot:is(.error,.warning) .file-tab{background:rgba(255,159,10,.09)}
 .file-rail .rail-list .file-tab::before{
   left:4px;
   top:9px;
@@ -485,7 +549,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 }
 .file-slot.active .file-dot{background:var(--accent)}
 .file-slot.error .file-dot,.file-slot.warning .file-dot{background:#ff9f0a}
-.file-rail:is(:hover,:focus-visible,:has(:focus-visible)) .file-dot{opacity:1}
+.file-rail:is(:hover,:focus-visible,:has(:focus-visible),.rail-menu-open) .file-dot{opacity:1}
 .file-info{
   flex:1;
   min-width:0;
@@ -495,7 +559,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   opacity:0;
   transition:opacity .16s ease .08s;
 }
-.file-rail:is(:hover,:focus-visible,:has(:focus-visible)) .file-info{opacity:1}
+.file-rail:is(:hover,:focus-visible,:has(:focus-visible),.rail-menu-open) .file-info{opacity:1}
 .file-tab-name{
   font-size:12.5px;
   font-weight:640;
@@ -511,6 +575,22 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   overflow:hidden;
   text-overflow:ellipsis;
 }
+.file-tab-select{
+  flex:1;
+  min-width:0;
+  height:100%;
+  display:flex;
+  align-items:center;
+  gap:9px;
+  padding:0;
+  border:0;
+  border-radius:inherit;
+  background:transparent;
+  color:inherit;
+  text-align:start;
+  cursor:pointer;
+}
+.file-tab-select:focus-visible{outline-offset:-2px}
 .file-close{
   flex:0 0 22px;
   width:22px;
@@ -536,11 +616,11 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   background:transparent;
   border:1px dashed rgba(60,60,67,.3);
 }
-.file-rail:is(:hover,:focus-visible,:has(:focus-visible)) .file-slot.rail-add .file-tab{
+.file-rail:not(.rail-dial,.rail-tabs):is(:hover,:focus-visible,:has(:focus-visible),.rail-menu-open) .file-slot.rail-add .file-tab{
   border-color:transparent;
   background:transparent;
 }
-.file-rail:is(:hover,:focus-visible,:has(:focus-visible)) .file-slot.rail-add:hover .file-tab{background:rgba(0,0,0,.06)}
+.file-rail:not(.rail-dial,.rail-tabs):is(:hover,:focus-visible,:has(:focus-visible)) .file-slot.rail-add:hover .file-tab{background:rgba(0,0,0,.06)}
 .file-plus{
   flex:0 0 12px;
   width:12px;
@@ -551,7 +631,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   opacity:0;
   transition:opacity .16s ease .08s;
 }
-.file-rail:is(:hover,:focus-visible,:has(:focus-visible)) .file-plus{opacity:1}
+.file-rail:is(:hover,:focus-visible,:has(:focus-visible),.rail-menu-open) .file-plus{opacity:1}
 .file-rail .rail-sep{
   flex:0 0 auto;
   width:24px;
@@ -560,7 +640,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   background:rgba(0,0,0,.1);
   transition:width .34s cubic-bezier(.22,1,.36,1);
 }
-.file-rail:is(:hover,:focus-visible,:has(:focus-visible)) :where(.rail-list) .rail-sep{width:100%}
+.file-rail:is(:hover,:focus-visible,:has(:focus-visible),.rail-menu-open) :where(.rail-list) .rail-sep{width:100%}
 
 /* ---------- 多文件栏 · 悬浮细线 ---------- */
 .file-rail.rail-dial{
@@ -653,13 +733,13 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 .file-rail.rail-dial .file-slot.loading{--rail-loading:#8555c5}
 :root[data-theme="dark"] .file-rail.rail-dial .file-slot.loading{--rail-loading:#bf9aef}
 .file-rail.rail-dial .file-slot.loading.active{--rail-loading-leading:var(--accent)}
-.file-rail.rail-dial .file-slot.loading:not(:hover) .file-tab{
+.file-rail.rail-dial .file-slot.loading:not(:hover,[data-menu-target]) .file-tab{
   background:linear-gradient(to right,
     var(--rail-loading-leading,var(--rail-loading)) 0 42%,transparent 42% 58%,var(--rail-loading) 58%);
   box-shadow:none;
 }
-.file-rail.rail-dial .file-slot.loading:not(:hover) .file-tab::before{opacity:0}
-.file-rail.rail-dial .file-slot:hover{z-index:3}
+.file-rail.rail-dial .file-slot.loading:not(:hover,[data-menu-target]) .file-tab::before{opacity:0}
+.file-rail.rail-dial .file-slot:is(:hover,[data-menu-target]){z-index:3}
 .file-rail.rail-dial :is(.file-slot:hover + .file-slot,.file-slot:has(+ .file-slot:hover)){
   --dial-line-width:var(--dial-hover-gutter);
   --dial-offset:15px;
@@ -711,7 +791,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   pointer-events:auto;
 }
 .file-rail.rail-dial .file-dot{display:none}
-.file-rail.rail-dial .file-slot:hover .file-tab{
+.file-rail.rail-dial .file-slot:is(:hover,[data-menu-target]) .file-tab{
   width:220px;
   height:42px;
   padding:0 10px;
@@ -722,13 +802,11 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 .file-rail.rail-dial .file-tab::before{
   background:var(--rail-bar);
 }
-.file-rail.rail-dial .file-slot:hover .file-tab::before{opacity:1}
+.file-rail.rail-dial .file-slot:is(:hover,[data-menu-target]) .file-tab::before{opacity:1}
 /* 卡片内容随卡片一起淡入。这些都不能依赖整栏 :hover——展开后指针通常
    已经不在那 4px 宽的栏里了 */
-.file-rail.rail-dial .file-slot:hover .file-info,
-.file-rail.rail-dial .file-slot:hover .file-dot,
-.file-rail.rail-dial .file-slot:hover .file-close{opacity:1}
-.file-rail.rail-dial .file-slot:hover .file-dot{display:block}
+.file-rail.rail-dial .file-slot:is(:hover,[data-menu-target]) :is(.file-info,.file-dot,.file-close){opacity:1}
+.file-rail.rail-dial .file-slot:is(:hover,[data-menu-target]) .file-dot{display:block}
 
 .file-rail :is(.file-slot,.rail-preview-slot).loading .file-tab{
   --rail-bar:var(--rail-loading,var(--accent));
@@ -749,6 +827,95 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 @media(prefers-reduced-motion:no-preference){
   .file-rail .file-slot.loading.requested .file-dot{animation:loading-spin .8s linear infinite}
 }
+
+.file-rail.rail-tabs{
+  position:relative;
+  inset:auto;
+  width:100%;
+  padding:0;
+  flex:0 0 auto;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  z-index:1;
+  background:var(--surface);
+  border-bottom:1px solid var(--border);
+  transition:none;
+}
+.file-rail.rail-tabs :is(.rail-glass,.rail-preview,.rail-sep,.file-tab-meta,.rail-add .file-info){display:none}
+.file-rail.rail-tabs .rail-list{
+  flex-direction:row;
+  align-items:center;
+  gap:4px;
+  overflow-x:auto;
+  overscroll-behavior-inline:contain;
+  scrollbar-width:none;
+  scroll-padding-inline:6px;
+  padding:4px 6px;
+}
+.file-rail.rail-tabs .rail-list::-webkit-scrollbar{display:none}
+.file-rail:not(.rail-tabs) .rail-tab-scroll,.rail-tab-scroll[hidden]{display:none}
+.rail-tab-scroll{
+  position:absolute;
+  top:0;
+  left:0;
+  z-index:2;
+  height:8px;
+  opacity:0;
+  pointer-events:none;
+  touch-action:none;
+  cursor:default;
+}
+.rail-tabs:is(:hover,:has(:focus-visible)) .rail-tab-scroll,.rail-tab-scroll[data-dragging]{
+  opacity:1;
+  pointer-events:auto;
+}
+.rail-tab-scroll::before{
+  content:"";
+  position:absolute;
+  inset:0 0 auto;
+  height:3px;
+  background:var(--muted);
+  opacity:.55;
+}
+.rail-tab-scroll:is(:hover,:focus-visible,[data-dragging])::before{height:6px;opacity:1}
+.rail-tab-scroll:focus-visible{outline:none}
+.rail-tab-scroll:focus-visible::before{background:var(--accent)}
+@media (hover:none){
+  .rail-tabs .rail-tab-scroll{opacity:1;pointer-events:auto}
+}
+.file-rail.rail-tabs .file-slot{max-width:min(260px,75vw)}
+.file-rail.rail-tabs :is(.rail-list,.rail-add) .file-tab{
+  height:30px;
+  border-radius:6px;
+  padding:0 6px 0 9px;
+  gap:4px;
+  background:var(--control);
+  transition:none;
+}
+.file-rail.rail-tabs .file-slot:hover .file-tab{background:var(--hover)}
+.file-rail.rail-tabs .file-slot.active .file-tab{background:var(--accent-soft)}
+.file-rail.rail-tabs .file-slot.active:not(.loading) .file-dot{background:var(--accent)}
+.file-rail.rail-tabs .file-slot.active:is(.error,.warning) .file-dot{background:#ff9f0a}
+.file-rail.rail-tabs .file-tab::before{
+  inset:auto 9px 0;
+  width:auto;
+  height:2px;
+}
+.file-rail.rail-tabs :is(.file-dot,.file-info,.file-close,.file-plus){opacity:1}
+.rail-tabs .file-tab-select.dirty::after{
+  content:"";
+  flex:0 0 6px;
+  height:6px;
+  border-radius:50%;
+  background:var(--accent);
+}
+.file-rail.rail-tabs .rail-add{
+  display:grid;
+  place-items:center;
+  padding:4px 6px 4px 2px;
+}
+.file-rail.rail-tabs .rail-add .file-tab{padding:0;width:30px;justify-content:center;border:0}
+.file-rail.rail-tabs .rail-add .file-tab:focus-visible{outline-offset:-2px}
 
 /* ---------- 文档错误面板（覆盖画布，条纹栏仍可操作） ---------- */
 .doc-error{
@@ -1199,7 +1366,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 .help{white-space:nowrap}
 
 /* ---------- 右键菜单 ---------- */
-#ctxMenu{
+:is(#ctxMenu,#fileTabMenu){
   display:none;
   position:fixed;
   z-index:15; /* The file rail sits at 16 and can cover this menu. */
@@ -1210,7 +1377,8 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   background:var(--card);
   box-shadow:0 12px 34px rgba(0,0,0,.14);
 }
-#ctxMenu button{
+#fileTabMenu{z-index:74}
+:is(#ctxMenu,#fileTabMenu) button{
   display:block;
   width:100%;
   text-align:left;
@@ -1222,8 +1390,8 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   cursor:pointer;
   white-space:nowrap;
 }
-#ctxMenu button:hover:not(:disabled){background:var(--control)}
-#ctxMenu button:disabled{opacity:.35;cursor:not-allowed}
+:is(#ctxMenu,#fileTabMenu) button:hover:not(:disabled){background:var(--control)}
+:is(#ctxMenu,#fileTabMenu) button:disabled{opacity:.35;cursor:not-allowed}
 #ctxMenu button[hidden]{display:none}
 #ctxMenu.topic-menu>button{display:none}
 #topicMenu button{
@@ -1498,16 +1666,18 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 }
 .tf-btn:hover:not(:disabled){background:var(--hover)}
 .tf-btn:disabled{opacity:.4;cursor:not-allowed}
-.settings-body select{
+.settings-body :is(select,.settings-number){
   border:1px solid #d9d9de;
   border-radius:9px;
   padding:7px 10px;
   font-size:13px;
   background:var(--card);
   outline:none;
-  cursor:pointer;
 }
-.settings-body select:focus{border-color:#96c7f5;box-shadow:0 0 0 3px rgba(0,113,227,.10)}
+.settings-body select{cursor:pointer}
+.settings-body :is(select,.settings-number):focus{border-color:#96c7f5;box-shadow:0 0 0 3px rgba(0,113,227,.10)}
+.settings-number{width:5rem;flex-shrink:0;color:var(--text);appearance:textfield;font-variant-numeric:tabular-nums}
+.settings-number::-webkit-inner-spin-button,.settings-number::-webkit-outer-spin-button{appearance:none;margin:0}
 
 /* iOS 风格开关 */
 .switch{position:relative;width:42px;height:25px;flex:0 0 42px}
@@ -1536,7 +1706,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 .switch input:checked + .slider::before{transform:translateX(17px)}
 /* 与上级开关联动的设置项：上级关闭时整体变灰不可点 */
 .switch input:disabled + .slider{opacity:.4;cursor:not-allowed}
-.settings-body select:disabled{opacity:.45;cursor:not-allowed}
+.settings-body :is(select,.settings-number):disabled{opacity:.45;cursor:not-allowed}
 
 /* ---------- 结构模板编辑器（画布模式） ---------- */
 #viewer:not(.template-editing) .template-only,
@@ -1936,7 +2106,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
   .node-value{max-width:68vw}
   .help{display:none}
   .file-rail{--rail-collapsed-width:44px;--rail-expanded-width:242px;--rail-padding-right:10px}
-  .file-rail.rail-dial .file-slot:hover .file-tab{width:200px}
+  .file-rail.rail-dial .file-slot:is(:hover,[data-menu-target]) .file-tab{width:200px}
 }
 
 @media(max-height:500px){
@@ -2077,7 +2247,7 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 :root[data-theme="dark"] .workspace-sidebar{background:linear-gradient(145deg,#27272c,#222227)}
 :root[data-theme="dark"] .workspace-main{background:linear-gradient(180deg,#202023,#1c1c1e)}
 :root[data-theme="dark"] :is(.sidebar-current,.sidebar-action,.workspace-toolbar,.empty-content h1,#aboutDescription,.about-license pre,#zoomDock button,.zoom-dock-inline button,.search-wrap .search-nav button){color:var(--text)}
-:root[data-theme="dark"] :is(.sidebar-current,.sidebar-action:hover,.file-rail:not(.rail-dial):is(:hover,:focus-visible,:has(:focus-visible)) :where(.file-slot) .file-tab){background:rgba(255,255,255,.07)}
+:root[data-theme="dark"] :is(.sidebar-current,.sidebar-action:hover,.file-rail:not(.rail-dial,.rail-tabs):is(:hover,:focus-visible,:has(:focus-visible),.rail-menu-open) :where(.file-slot) .file-tab){background:rgba(255,255,255,.07)}
 :root[data-theme="dark"] .workspace-sidebar svg rect{fill:var(--control)}
 :root[data-theme="dark"] :is(input,textarea,select,dialog){color:var(--text)}
 :root[data-theme="dark"] #ideInput{color:transparent;-webkit-text-fill-color:transparent}
@@ -2096,9 +2266,9 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 :root[data-theme="dark"] .file-rail.rail-dial .file-slot:is(.error,.warning){--rail-bar:#ff9f0a}
 :root[data-theme="dark"] .file-rail.rail-dial .file-slot.active:is(.error,.warning){--rail-bar:var(--accent)}
 :root[data-theme="dark"] .file-rail.rail-dial .file-tab{background:var(--rail-bar)}
-:root[data-theme="dark"] .file-rail.rail-dial .file-slot:hover .file-tab{background:var(--card)}
+:root[data-theme="dark"] .file-rail.rail-dial .file-slot:is(:hover,[data-menu-target]) .file-tab{background:var(--card)}
 .rail-preview-slot.released .file-tab,
-.file-rail.rail-dial .file-slot.released:not(:hover) .file-tab,
+.file-rail.rail-dial .file-slot.released:not(:hover,[data-menu-target]) .file-tab,
 .file-slot.released .file-dot{
   background:transparent;
   box-shadow:inset 0 0 0 1px var(--muted);
@@ -2112,14 +2282,14 @@ button:focus-visible{outline:3px solid #85b9f5;outline-offset:3px}
 :root[data-theme="dark"] .switch .slider{background:#55555c}
 :root[data-theme="dark"] .switch input:checked + .slider{background:#30b954}
 :root[data-theme="dark"] .switch .slider:before{background:#f2f2f7}
-:root[data-theme="dark"] .settings-body select{border-color:var(--line)}
+:root[data-theme="dark"] .settings-body :is(select,.settings-number){border-color:var(--line)}
 :root[data-theme="dark"] .about-license pre{background:var(--surface);border-color:var(--line)}
 :root[data-theme="dark"] .ed-card.hidden-field{background:var(--control)}
 :root[data-theme="dark"] .search-error{background:#46252a;color:#ffb3b8}
 :root[data-theme="dark"] .doc-error{background:rgba(28,28,30,.94)}
 :root[data-theme="dark"] .empty-drop-hint kbd{border-color:var(--line);box-shadow:none}
 :root[data-theme="dark"] .quick-search input:focus{background:var(--card)}
-:root[data-theme="dark"] :is(.tf-btn:hover:not(:disabled),.modal-foot button:hover,#ctxMenu button:hover:not(:disabled),#moreMenu button:hover,.find-panel-grip:hover,.about-close:hover,#modalClose:hover,#settingsClose:hover){background:var(--hover);color:var(--text)}
+:root[data-theme="dark"] :is(.tf-btn:hover:not(:disabled),.modal-foot button:hover,#ctxMenu button:hover:not(:disabled),#fileTabMenu button:hover:not(:disabled),#moreMenu button:hover,.find-panel-grip:hover,.about-close:hover,#modalClose:hover,#settingsClose:hover){background:var(--hover);color:var(--text)}
 
 .ide-line.folded{background:rgba(0,122,204,.10);border-radius:0}
 .ide-line{min-width:100%}

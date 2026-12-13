@@ -44,6 +44,11 @@
 </section>
 
 <section id="viewer">
+  <div id="toolbarDock" class="toolbar-dock">
+    <button id="toolbarRevealBtn" class="toolbar-reveal" type="button" aria-controls="readerToolbar" aria-expanded="false" aria-label="展开顶栏" hidden>
+      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  <div id="toolbarSlide" class="toolbar-slide"><div class="toolbar-clip">
   <header id="readerToolbar" class="toolbar">
     
     <div class="file-meta">
@@ -83,6 +88,8 @@
     </div>
 
     <button id="moreBtn" class="icon-btn" title="更多">⋯</button>
+  </header>
+  </div></div>
     <div id="moreMenu">
       <button id="modelExportBtn" type="button" hidden>导出数据类…</button>
       <button id="recordTemplateBtn" title="以当前展开状态为模板">记录当前展开为模板</button>
@@ -90,11 +97,10 @@
       <div class="ctx-sep"></div>
       <button id="findBtn">高级查找… <span id="findShortcutLabel" class="shortcut"></span></button>
       <button id="settingsBtn" title="设置">设置…</button>
-      <button id="aboutBtn">关于 JSON Atlas…</button>
     </div>
-  </header>
+  </div>
 
-  <div class="viewer-body">
+  <div id="viewerBody" class="viewer-body">
     <aside id="fileRail" class="file-rail" aria-label="已打开的文件"></aside>
 
     <div class="canvas-area">
@@ -325,6 +331,16 @@
   <button id="ctxViewFull">查看完整内容</button>
   <button id="ctxCopy">复制节点内容</button>
 </div>
+<div id="fileTabMenu" aria-label="文件栏操作" role="group">
+  <button id="fileTabClose" type="button">关闭文件</button>
+  <button id="fileTabCloseOthers" type="button">关闭其他文件</button>
+  <button id="fileTabCloseAfter" type="button">关闭右侧文件</button>
+  <button id="fileTabCloseSaved" type="button">关闭已保存文件</button>
+  <button id="fileTabCloseAll" type="button">关闭全部文件</button>
+  <div class="ctx-sep"></div>
+  <button id="fileTabCopyName" type="button">复制文件名</button>
+  <button id="fileTabCopyPath" type="button">复制文件路径</button>
+</div>
 
 <dialog id="canvasRulesDialog" class="value-edit-dialog" aria-labelledby="canvasRulesTitle">
   <h2 id="canvasRulesTitle">当前文件的隐藏规则</h2>
@@ -376,13 +392,17 @@
             <div class="settings-row">
               <div>
                 <label class="s-label" for="optRailStyle">多文件栏样式</label>
-                <div class="s-hint">调整左侧已打开文件的展示方式。将鼠标移到栏上可查看文件名，并切换到对应文件。</div>
+                <div class="s-hint">可将已打开的文件显示为左侧文件栏或顶部横向标签页。</div>
               </div>
               <select id="optRailStyle">
                 <option value="default">默认竖条</option>
                 <option value="dial">悬浮细线</option>
+                <option value="tabs">顶部标签页</option>
               </select>
             </div>
+            <div class="settings-row"><div><label class="s-label" for="optToolbarCollapsed">收起顶栏</label><div class="s-hint">收起文件信息、操作按钮和快速搜索。顶部标签页仍可直接切换。</div></div><label class="switch"><input type="checkbox" id="optToolbarCollapsed" /><span class="slider"></span></label></div>
+            <div class="settings-row"><div><label class="s-label" for="optToolbarReveal">顶栏展开方式</label><div class="s-hint">顶栏收起后，可在阅读区顶缘停留，或点击顶部居中的小按钮展开。</div></div><select id="optToolbarReveal" disabled><option value="hover">顶缘感应</option><option value="button">居中按钮</option></select></div>
+            <div class="settings-row"><div><label class="s-label" for="optToolbarHoverDelay">感应停留时间（秒）</label><div class="s-hint" id="toolbarHoverDelayHint">默认 2 秒。鼠标提前离开顶缘时取消展开。</div></div><input id="optToolbarHoverDelay" class="settings-number" type="number" min="0" max="10" step="0.1" value="2" aria-describedby="toolbarHoverDelayHint" disabled /></div>
           </section>
           <section class="settings-group">
             <h3 class="settings-group-title">文档视图</h3>
