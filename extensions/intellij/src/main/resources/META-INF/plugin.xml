@@ -19,6 +19,7 @@
             <li>Use the node's right-click menu to copy its JSON path or temporarily hide the node.
             You can also enable menu items for viewing and copying full values.</li>
             <li>Right-click empty canvas space to expand all, collapse all, or reset the view.</li>
+            <li>For valid JSON files smaller than 8 MiB, use <b>Export data classes…</b> in the canvas menu to preview and copy generated code.</li>
         </ul>
         <h3>Settings and supported files</h3>
         <p>Go to <b>Settings → Tools → JSON Atlas Local</b> to configure the theme, tree layout, default expansion depth,

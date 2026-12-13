@@ -24,7 +24,10 @@ function renderPreview(html) {
 async function fileMessage(uri) {
   const stat = await vscode.workspace.fs.stat(uri);
   if (!(stat.type & vscode.FileType.File)) throw new Error(message('Choose a JSON file.', '请选择 JSON 文件。'));
-  const tooLarge = () => new Error(message('This preview supports files up to 32 MiB.', '此预览支持最大 32 MiB 的文件。'));
+  const tooLarge = () => new Error(message(
+    'This preview supports files up to 32 MiB. Open larger files in the JSON Atlas desktop app, which supports disk indexing.',
+    '此预览支持最大 32 MiB 的文件。较大的文件可用支持磁盘索引的 JSON Atlas 桌面版打开。'
+  ));
   if (stat.size > maxBytes) throw tooLarge();
   const data = await vscode.workspace.fs.readFile(uri);
   if (data.byteLength > maxBytes) throw tooLarge();

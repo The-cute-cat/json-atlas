@@ -76,7 +76,7 @@ test('VS Code preview opens beside the source, bounds file reads, and acknowledg
   statSize = 32 * 1024 ** 2 + 1;
   await receive({type:'ready'});
   assert.deepEqual(JSON.parse(replies.shift().value), {theme:'light',jsonlWrapArray:false});
-  assert.match(replies.shift().text, /32 MiB/);
+  assert.match(replies.shift().text, /32 MiB.*desktop app.*disk indexing/i);
   assert.equal(legacy.get('previewSettings'), undefined);
   assert.deepEqual(calls, []);
   statSize = 2;

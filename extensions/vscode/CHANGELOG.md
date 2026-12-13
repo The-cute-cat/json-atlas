@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 在画布空白处右键，可为小于 8 MiB 的有效 JSON 生成数据类并复制代码。文件超出预览上限时会提示使用桌面版。
+
 - 扩展更名为 JSON Atlas Local，扩展标识为 `The-cute-cat.json-atlas-local`。
 - 支持从源文件标签的右键菜单用 JSON Atlas Local 打开预览。
 

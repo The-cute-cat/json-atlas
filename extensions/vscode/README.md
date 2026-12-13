@@ -7,12 +7,14 @@ Open local JSON and JSON Lines files as an interactive tree beside the VS Code t
 - In Explorer, right-click a supported file and choose **Open in JSON Atlas Local**.
 - With the source file active, run **Open in JSON Atlas Local** in the Command Palette to open the preview beside it.
 - To switch the current tab to the preview, right-click the editor tab and choose **Reopen Editor With… → JSON Atlas Local**.
+- To assign your own shortcut, open **Keyboard Shortcuts** and search for `jsonAtlas.openPreview`.
 
 ## Browse and search
 
 - **Browse.** Expand objects and arrays one branch at a time. Drag the canvas to pan and use the zoom controls to get a closer look. Right-click empty canvas space to expand everything, collapse everything, or reset the view.
 - **Search.** With the preview focused, press **Ctrl+F** (**Cmd+F** on macOS) to search keys and values. Advanced search supports case sensitivity, whole words, regular expressions, and limiting matches to the selected branch.
 - **Inspect nodes.** Right-click a node to copy its JSON path or temporarily hide it. Enable **View full value** or **Copy value** in the node menu settings when you need those actions.
+- **Generate data classes.** In a valid JSON file smaller than 8 MiB, right-click empty canvas space and choose **Export data classes…**. Preview and copy code for Java, Kotlin, TypeScript, C#, Python, Go, or Rust.
 
 ## Settings
 

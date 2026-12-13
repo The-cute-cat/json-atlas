@@ -6,6 +6,8 @@ The preview reads the saved file in read-only mode, up to 32 MiB. Close and reop
 
 Right-click the canvas to expand, collapse, or reset the view. Press **Ctrl+F** (**Cmd+F** on macOS) with the preview focused to search. Configure the preview in **Settings → Tools → JSON Atlas Local**. Previously saved preferences are retained.
 
+In a valid JSON file smaller than 8 MiB, right-click empty canvas space and choose **Export data classes…** to preview and copy code for Java, Kotlin, TypeScript, C#, Python, Go, or Rust. To assign your own shortcut for opening the preview, search for **Open in JSON Atlas Local** in **Settings → Keymap**.
+
 See the [Chinese changelog](CHANGELOG.md) or the **What's New** tab in the IDE's plugin settings.
 
 ## Build

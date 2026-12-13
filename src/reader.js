@@ -376,9 +376,14 @@ function designLimitMessage(){
   return msg`设计模式仅支持小于 ${settings.designLimitMiB} MB 的 JSON 文档`;
 }
 
+function canExportModel(doc){
+  const limit = previewHost ? DEFAULT_DESIGN_LIMIT_MIB * 1024 ** 2 : designLimitBytes();
+  return !!doc && doc.kind === 'json' && !doc.error && !doc.source?.indexed &&
+    (doc.editedSize ?? doc.size) < limit;
+}
+
 function canDesign(doc){
-  return !previewHost && !!doc && doc.kind === 'json' && !doc.error && !doc.source?.indexed &&
-    (doc.editedSize ?? doc.size) < designLimitBytes();
+  return !previewHost && canExportModel(doc);
 }
 
 function leaveDesign(doc){
@@ -1733,13 +1738,14 @@ viewer.addEventListener('drop', e => {
 
 /* 一次打开多个文件（多选 / 拖入多个） */
 function openFiles(fileList){
+  if(previewHost) return;
   return queueFiles([...fileList].filter(Boolean));
 }
 
 let pastedSequence = 0;
 let blankSequence = 0;
 function newBlankDocument(){
-  if(templateEditing) return;
+  if(previewHost || templateEditing) return;
   let name;
   do { name = msg`未命名-${++blankSequence}.json`; } while(docs.some(doc => doc.name === name));
   const text = '{}\n';
@@ -1774,6 +1780,7 @@ document.addEventListener('paste', e => {
 
 let pickingFiles = false;
 async function chooseFiles(){
+  if(previewHost) return;
   if(!desktop){ fileInput.click(); return; }
   if(pickingFiles) return;
   pickingFiles = true;
@@ -3409,6 +3416,7 @@ viewport.addEventListener('contextmenu', e => {
   document.getElementById('ctxCanvasExpand').disabled = expandAllBtn.disabled;
   document.getElementById('ctxCanvasCollapse').disabled = collapseAllBtn.disabled;
   document.getElementById('ctxCanvasRules').disabled = !!doc.design;
+  document.getElementById('ctxCanvasModelExport').hidden = !previewHost || !canExportModel(doc);
   showContextMenu(e.clientX, e.clientY);
 });
 
@@ -3416,7 +3424,8 @@ for(const [id, action] of [
   ['ctxCanvasExpand', () => expandAllBtn.click()],
   ['ctxCanvasCollapse', () => collapseAllBtn.click()],
   ['ctxCanvasReset', () => resetViewBtn.click()],
-  ['ctxCanvasRules', openCanvasRules]
+  ['ctxCanvasRules', openCanvasRules],
+  ['ctxCanvasModelExport', openModelExport]
 ]){
   document.getElementById(id).addEventListener('click', () => {
     closeMenu();
@@ -3714,6 +3723,7 @@ const SESSION_KEY = 'json-atlas_session_v1';
   }
 })();
 
+const DEFAULT_DESIGN_LIMIT_MIB = 8;
 let settings = {
   theme: 'system',
   viewMode: 'tree',
@@ -3723,7 +3733,7 @@ let settings = {
   showTopicDock: false,
   topicDoubleClick: 'rename',
   limitIdeComplexity: true,
-  designLimitMiB: 8,
+  designLimitMiB: DEFAULT_DESIGN_LIMIT_MIB,
   largeFileThresholdMiB: 64,
   indexRebuild: 'smart',
   previewIndexVerification: true,
@@ -6263,7 +6273,7 @@ async function renderModelPreview(){
     modelPreviewResult = {key, source, model};
     const truncated = model.text.length > modelPreviewLimit;
     paintModelPreview(truncated ? model.text.slice(0, modelPreviewLimit) : model.text, model.name + '.' + model.extension, options.language);
-    modelExportFilename.textContent = msg`导出文件 ${model.name}.${model.extension}`;
+    modelExportFilename.textContent = previewHost ? '' : msg`导出文件 ${model.name}.${model.extension}`;
     document.getElementById('modelExportTruncated').hidden = !truncated;
     modelExportCopy.disabled = false;
     const {enums, dates} = model.diagnostics;
@@ -6289,11 +6299,14 @@ for(const id of ['modelExportBoolean','modelExportMutable','modelExportAlias','m
   document.getElementById(id).addEventListener('change', queueModelPreview);
 }
 modelExportCopy.addEventListener('click', async () => {
-  if(modelPreviewResult && await copyText(modelPreviewResult.model.text)) showToast(t('代码已复制'));
+  const result = modelPreviewResult;
+  if(!result) return;
+  const ok = await copyText(result.model.text);
+  if(result === modelPreviewResult) modelExportFilename.textContent = t(ok ? '代码已复制' : '复制失败，请重试');
 });
-document.getElementById('modelExportBtn').addEventListener('click', () => {
+function openModelExport(){
   const doc = activeDoc();
-  if(!canDesign(doc) || templateEditing) return;
+  if(!canExportModel(doc) || templateEditing) return;
   closeMoreMenu();
   modelExportDoc = doc;
   modelExportName.value = doc.name.replace(/\.[^.]+$/, '');
@@ -6307,7 +6320,8 @@ document.getElementById('modelExportBtn').addEventListener('click', () => {
   document.querySelector('.model-export-settings').scrollTop = 0;
   document.querySelector('.model-export-body').scrollTop = 0;
   queueModelPreview();
-});
+}
+document.getElementById('modelExportBtn').addEventListener('click', openModelExport);
 modelExportCancel.addEventListener('click', () => modelExportDialog.close());
 modelExportClose.addEventListener('click', () => modelExportDialog.close());
 modelExportDialog.addEventListener('close', () => {
@@ -6322,7 +6336,7 @@ modelExportDialog.addEventListener('cancel', event => {
 document.getElementById('modelExportForm').addEventListener('submit', async event => {
   event.preventDefault();
   const doc = activeDoc();
-  if(doc !== modelExportDoc || !canDesign(doc) || modelExportSave.disabled) return;
+  if(previewHost || doc !== modelExportDoc || !canExportModel(doc) || modelExportSave.disabled) return;
   modelExportError.hidden = true;
   modelExportSave.disabled = modelExportCancel.disabled = modelExportClose.disabled = true;
   try{
@@ -7623,6 +7637,7 @@ if(!desktop && !previewHost) initializeWebMenu();
 
 if(previewHost){
   document.body.dataset.previewHost = embeddedPreview ? 'intellij' : 'vscode';
+  modelExportSave.hidden = true;
   if(embeddedPreview){
     findPanel.classList.add('find-panel-docked');
     searchInput.placeholder = t('搜索');

@@ -116,7 +116,7 @@ function reader(storage = new Map(), native = {}) {
   const keyListeners = new Map();
   let toolbarBottom = 54;
   const document = {
-    body: new Element(),
+    body: Object.assign(new Element(), {matches:() => false}),
     documentElement: new Element(),
     getElementById(id) {
       if (!elements.has(id)) {
@@ -676,6 +676,75 @@ test('the model export menu saves code using the active designable JSON document
   assert.deepEqual(Array.from(protectedPaths), [doc.path]);
   assert.equal(extension, 'java');
   assert.equal(elements.get('modelExportDialog').open, false);
+});
+
+test('IDE previews generate and copy data classes while keeping the original file bound', async () => {
+  for(const host of ['intellij', 'vscode']){
+    const windowListeners = new Map(), messages = [];
+    const bridge = {theme:'dark', postMessage:message => messages.push(message)};
+    let generate;
+    const {api, elements} = reader(new Map(), {
+      ArrayBuffer, URL, MutationObserver:class { observe(){} },
+      Worker:class {
+        terminate(){}
+        postMessage(payload){
+          if(payload.modelExport){
+            this.onmessage({data:{model:generateModel(JSON.parse(payload.text), payload.modelExport)}});
+          }else{
+            const text = new TextDecoder().decode(payload.bytes);
+            this.onmessage({data:{result:parseDocument(text, payload.name), text}});
+          }
+        }
+      },
+      window:{innerWidth:800, innerHeight:600, addEventListener:(type, listener) => windowListeners.set(type, listener),
+        ...(host === 'intellij' ? {jsonAtlasPreviewHost:bridge} : {acquireVsCodeApi:() => bridge})},
+      setTimeout(callback, delay){ if(delay === 120) generate = callback; return 1; }
+    });
+    const receive = data => windowListeners.get('message')({data});
+    await receive({type:'file', name:'account.json', bytes:new TextEncoder().encode('{"id":1}').buffer});
+    assert.equal(api.state().doc.name, 'account.json');
+    const fileInput = elements.get('fileInput');
+    let filePickerOpened = false;
+    fileInput.click = () => { filePickerOpened = true; };
+    elements.get('chooseBtn').listeners.get('click')({stopPropagation(){}});
+    elements.get('newDocBtn').click();
+    fileInput.files = [new File(['{}'], 'other.json')];
+    fileInput.listeners.get('change')();
+    assert.equal(filePickerOpened, false);
+    assert.deepEqual(Array.from(api.allDocs(), doc => doc.name), ['account.json']);
+
+    const openCanvasMenu = () => elements.get('viewport').listeners.get('contextmenu')({
+      target:{closest:() => null}, clientX:10, clientY:10, preventDefault(){}, stopPropagation(){}
+    });
+    openCanvasMenu();
+    const button = elements.get('ctxCanvasModelExport');
+    assert.equal(button.hidden, false);
+    assert.equal(elements.get('designModeBtn').disabled, true);
+    elements.get('modelExportLanguage').value = 'java';
+    button.click();
+    assert.equal(elements.get('modelExportDialog').open, true);
+    assert.equal(elements.get('modelExportSave').hidden, true);
+    generate();
+    await Promise.resolve();
+    const copy = elements.get('modelExportCopy').listeners.get('click')();
+    const message = messages.at(-1);
+    assert.equal(message.type, 'copy');
+    assert.match(message.text, /class Account/);
+    assert.match(message.text, /private long id;/);
+    await receive({type:'copied', id:message.id, ok:true});
+    await copy;
+    assert.equal(elements.get('modelExportFilename').textContent, t('代码已复制'));
+    assert.equal(api.state().doc.name, 'account.json');
+
+    api.state().doc.size = 8 * 1024 ** 2;
+    openCanvasMenu();
+    assert.equal(button.hidden, true);
+    const jsonl = api.buildDoc('{"id":1}\n{"id":2}\n', 'accounts.jsonl', 18);
+    api.add(jsonl);
+    api.activateDoc(jsonl.id);
+    openCanvasMenu();
+    assert.equal(button.hidden, true);
+  }
 });
 
 test('language changes in the browser offer to refresh the page', async () => {

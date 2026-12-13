@@ -143,7 +143,7 @@ final class PreviewBrowser implements Disposable {
                 return;
             }
             if (Files.size(path) > MAX_BYTES) {
-                sendError(AtlasLanguage.text("This preview supports files up to 32 MiB.", "此预览支持最大 32 MiB 的文件。"));
+                sendSizeLimitError();
                 return;
             }
             byte[] bytes;
@@ -151,7 +151,7 @@ final class PreviewBrowser implements Disposable {
                 bytes = input.readNBytes(MAX_BYTES + 1);
             }
             if (bytes.length > MAX_BYTES) {
-                sendError(AtlasLanguage.text("This preview supports files up to 32 MiB.", "此预览支持最大 32 MiB 的文件。"));
+                sendSizeLimitError();
                 return;
             }
             var encoder = Base64.getEncoder();
@@ -165,6 +165,12 @@ final class PreviewBrowser implements Disposable {
         } catch (IOException | RuntimeException error) {
             sendError(AtlasLanguage.text("Could not read this local file.", "无法读取此本地文件。"));
         }
+    }
+
+    private void sendSizeLimitError() {
+        sendError(AtlasLanguage.text(
+            "This preview supports files up to 32 MiB. Open larger files in the JSON Atlas desktop app, which supports disk indexing.",
+            "此预览支持最大 32 MiB 的文件。较大的文件可用支持磁盘索引的 JSON Atlas 桌面版打开。"));
     }
 
     private void sendSettings() {
