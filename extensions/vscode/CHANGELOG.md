@@ -2,7 +2,8 @@
 
 ## 未发布
 
-- 支持从源文件标签的右键菜单用 JSON Atlas 打开预览。
+- 扩展更名为 JSON Atlas Local，扩展标识为 `The-cute-cat.json-atlas-local`。
+- 支持从源文件标签的右键菜单用 JSON Atlas Local 打开预览。
 
 - 预览、打开命令和设置说明跟随 VS Code 的界面语言，简体中文环境下使用中文。
 

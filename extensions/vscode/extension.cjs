@@ -2,7 +2,8 @@ const { randomBytes } = require('node:crypto');
 const { readFile } = require('node:fs/promises');
 const { basename, join } = require('node:path');
 const vscode = require('vscode');
-const schema = require('./package.json').contributes.configuration.properties;
+const manifest = require('./package.json');
+const schema = manifest.contributes.configuration.properties;
 
 const viewType = 'jsonAtlas.preview';
 const supported = /\.(json|jsonl|ndjson|jsonlines)$/i;
@@ -51,7 +52,7 @@ async function migrateSettings(context) {
 }
 
 function activate(context) {
-  const migration = migrateSettings(context).catch(error => console.warn('JSON Atlas settings migration failed', error));
+  const migration = migrateSettings(context).catch(error => console.warn(`${manifest.displayName} settings migration failed`, error));
   const provider = {
     openCustomDocument(uri) {
       if (!localFile(uri)) throw new Error(message('Choose a local JSON or JSON Lines file.', '请选择本地 JSON 或 JSON Lines 文件。'));
@@ -86,7 +87,7 @@ function activate(context) {
           await sendSettings();
           if (!disposed) await view.postMessage(reply);
         } else if (event?.type === 'openSettings') {
-          await vscode.commands.executeCommand('workbench.action.openSettings', '@ext:The-cute-cat.json-atlas');
+          await vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${manifest.publisher}.${manifest.name}`);
         } else if (event?.type === 'copy' && typeof event.text === 'string' && Number.isSafeInteger(event.id)) {
           const ok = await vscode.env.clipboard.writeText(event.text).then(() => true, () => false);
           if (!disposed) await view.postMessage({ type:'copied', id:event.id, ok });

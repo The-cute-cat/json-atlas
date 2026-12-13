@@ -22,5 +22,5 @@
   "menu.ctxHideNode": "Temporarily hide",
   "menu.ctxViewFull": "View full value",
   "menu.ctxCopy": "Copy value",
-  "command.openPreview": "Open in JSON Atlas"
+  "command.openPreview": "Open in JSON Atlas Local"
 }

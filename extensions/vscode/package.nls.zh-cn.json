@@ -22,5 +22,5 @@
   "menu.ctxHideNode": "临时隐藏",
   "menu.ctxViewFull": "查看完整值",
   "menu.ctxCopy": "复制值",
-  "command.openPreview": "用 JSON Atlas 打开"
+  "command.openPreview": "用 JSON Atlas Local 打开"
 }

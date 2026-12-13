@@ -161,7 +161,7 @@ jobs:
 
             ${{ hashFiles('src-tauri/tauri.linux.conf.json') != '' && (steps.version.outputs.prerelease == 'true' && 'Linux x86_64 测试包：Ubuntu、Debian 和 Linux Mint 选 `.deb`，Fedora Workstation 选 `.rpm`，也可试用 `.AppImage`。' || 'Linux x86_64 正式支持：Ubuntu 24.04 / 26.04 LTS、Debian 12 / 13、Linux Mint 22.x 选 `.deb`，Fedora Workstation 44 / 45 选 `.rpm`。Arch Linux 和 openSUSE Tumbleweed 可试用 `.AppImage`。') || '' }}
 
-            ${{ hashFiles('extensions/vscode/package.json') != '' && 'VS Code 扩展：在「扩展 → … → 从 VSIX 安装」中选择 `json-atlas-*.vsix`。' || '' }}
+            ${{ hashFiles('extensions/vscode/package.json') != '' && 'VS Code 扩展：在「扩展 → … → 从 VSIX 安装」中选择随此版本提供的 `.vsix`。' || '' }}
             ${{ hashFiles('extensions/intellij/build.gradle') != '' && 'IntelliJ Platform 插件：在「Settings → Plugins → ⚙ → Install Plugin from Disk」中选择 `json-atlas-intellij-*.zip`。' || '' }}
 
             版本变化与使用限制：[更新记录](https://github.com/${{ github.repository }}/blob/${{ env.RELEASE_TAG }}/CHANGELOG.md)。

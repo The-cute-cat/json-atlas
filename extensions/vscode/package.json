@@ -1,6 +1,6 @@
 {
-  "name": "json-atlas",
-  "displayName": "JSON Atlas",
+  "name": "json-atlas-local",
+  "displayName": "JSON Atlas Local",
   "description": "Explore and search local JSON and JSON Lines files on a tree canvas.",
   "version": "0.1.5",
   "publisher": "The-cute-cat",
@@ -15,7 +15,7 @@
   "files": ["extension.cjs", "preview.html", "icon.png", "package.nls.json", "package.nls.zh-cn.json", "LICENSE", "README.md", "CHANGELOG.md"],
   "contributes": {
     "configuration": {
-      "title": "JSON Atlas",
+      "title": "JSON Atlas Local",
       "properties": {
         "jsonAtlas.theme": {
           "type": "string",
@@ -213,7 +213,7 @@
     "customEditors": [
       {
         "viewType": "jsonAtlas.preview",
-        "displayName": "JSON Atlas",
+        "displayName": "JSON Atlas Local",
         "selector": [
           { "filenamePattern": "*.json" },
           { "filenamePattern": "*.jsonl" },

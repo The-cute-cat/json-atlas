@@ -92,4 +92,6 @@ test('VS Code preview opens beside the source, bounds file reads, and acknowledg
   assert.deepEqual(calls, [['read'], ['copy', '$[0].score']]);
   assert.equal(replies[0].id, 4);
   assert.equal(replies[0].ok, true);
+  await receive({type:'openSettings'});
+  assert.deepEqual(calls.at(-1), ['workbench.action.openSettings', '@ext:The-cute-cat.json-atlas-local']);
 });
