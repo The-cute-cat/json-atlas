@@ -1,0 +1,19 @@
+{
+  "showLanguageModeIcons": true,
+  "iconDefinitions": {
+    "atlas": { "iconPath": "./atlas-file-icon.svg" },
+    "atlas-jsonl": { "iconPath": "./atlas-file-icon-jsonl.svg" },
+    "atlas-ndjson": { "iconPath": "./atlas-file-icon-ndjson.svg" },
+    "atlas-jsonlines": { "iconPath": "./atlas-file-icon-jsonlines.svg" },
+    "file": { "iconPath": "./generic-file.svg" },
+    "folder": { "iconPath": "./generic-folder.svg" }
+  },
+  "file": "file",
+  "folder": "folder",
+  "fileExtensions": {
+    "json": "atlas",
+    "jsonl": "atlas-jsonl",
+    "ndjson": "atlas-ndjson",
+    "jsonlines": "atlas-jsonlines"
+  }
+}

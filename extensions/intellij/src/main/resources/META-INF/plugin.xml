@@ -34,6 +34,8 @@
     <depends>com.intellij.modules.jcef</depends>
     <extensions defaultExtensionNs="com.intellij">
         <fileEditorProvider implementation="io.github.thecutecat.jsonatlas.AtlasEditorProvider"/>
+        <fileIconProvider implementation="io.github.thecutecat.jsonatlas.AtlasFileIcons" order="first"/>
+        <projectViewNodeDecorator implementation="io.github.thecutecat.jsonatlas.AtlasFileIcons" order="last"/>
         <applicationConfigurable id="json.atlas.settings" displayName="JSON Atlas Local" parentId="tools"
                                  instance="io.github.thecutecat.jsonatlas.AtlasSettings"/>
     </extensions>

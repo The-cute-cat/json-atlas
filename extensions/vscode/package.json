@@ -12,8 +12,11 @@
   "activationEvents": ["onStartupFinished"],
   "extensionKind": ["ui"],
   "icon": "icon.png",
-  "files": ["extension.cjs", "preview.html", "icon.png", "package.nls.json", "package.nls.zh-cn.json", "LICENSE", "README.md", "CHANGELOG.md"],
+  "files": ["extension.cjs", "preview.html", "icon.png", "atlas-icon-theme.json", "atlas-file-icon*.svg", "generic-file.svg", "generic-folder.svg", "package.nls.json", "package.nls.zh-cn.json", "LICENSE", "README.md", "CHANGELOG.md"],
   "contributes": {
+    "iconThemes": [
+      { "id": "json-atlas-local", "label": "JSON Atlas Local", "path": "./atlas-icon-theme.json" }
+    ],
     "configuration": {
       "title": "JSON Atlas Local",
       "properties": {

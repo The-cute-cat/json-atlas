@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16" height="16" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#ecf9fd"/>
+      <stop offset=".53" stop-color="#f6faff"/>
+      <stop offset="1" stop-color="#cce5fc"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#a2feff"/>
+      <stop offset=".43" stop-color="#55dfff"/>
+      <stop offset=".77" stop-color="#1499ff"/>
+      <stop offset="1" stop-color="#0061e0"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="1" y1="0" x2="0" y2="1">
+      <stop stop-color="#0578fa"/>
+      <stop offset=".55" stop-color="#23d8f8"/>
+      <stop offset="1" stop-color="#c9fbff"/>
+    </linearGradient>
+    <radialGradient id="fold-shadow">
+      <stop stop-color="#117ee5" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#117ee5" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="waves" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#003cff"/>
+      <stop offset=".51" stop-color="#13bff0"/>
+      <stop offset="1" stop-color="#b0f7ff"/>
+    </linearGradient>
+    <linearGradient id="braces" x1="0" x2=".32" y1="1" y2="0">
+      <stop stop-color="#0049f7"/>
+      <stop offset=".58" stop-color="#008bff"/>
+      <stop offset="1" stop-color="#38e0fa"/>
+    </linearGradient>
+    <linearGradient id="node-blue" x1="0" y1="0" x2=".58" y2="1">
+      <stop stop-color="#60edff"/>
+      <stop offset=".55" stop-color="#05b9f3"/>
+      <stop offset="1" stop-color="#0478e6"/>
+    </linearGradient>
+    <linearGradient id="node-pale" x1="0" y1="0" x2=".6" y2="1">
+      <stop stop-color="#f2fdff"/>
+      <stop offset="1" stop-color="#9cdbff"/>
+    </linearGradient>
+    <radialGradient id="mark-shadow">
+      <stop stop-color="#2a88e7" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#2a88e7" stop-opacity="0"/>
+    </radialGradient>
+    <path id="sheet" d="M75 21h65q12 0 21 9l45 42q11 10 11 24v103q0 31-30 32H74q-34 0-34-32V56q0-35 35-35Z"/>
+    <clipPath id="sheet-clip"><use xlink:href="#sheet"/></clipPath>
+    <path id="left-brace" d="M96 88c-11 0-17 7-17 18v10c0 10-5 15-13 19 8 4 13 10 13 20v8c0 11 6 18 17 18"/>
+    <path id="connector" d="M105 135h46m-37 0c5-6 5-12 5-19q0-10 11-10h12m-27 30c4 6 4 12 4 19q0 10 11 10h12"/>
+  </defs>
+  <use xlink:href="#sheet" fill="url(#paper)" stroke="url(#rim)" stroke-width="2.6"/>
+  <g clip-path="url(#sheet-clip)">
+    <path d="M72 22h69q9 0 16 6H73q-27 0-27 31v130q0 24 12 33-18-9-18-33V57q0-35 32-35Z" fill="#fff" opacity=".55"/>
+    <ellipse cx="187" cy="64" rx="46" ry="29" fill="url(#fold-shadow)"/>
+    <path d="M155 26c8 5 12 10 18 15l34 32q-10-5-24-5h-7q-19 0-19-19V34q0-5-2-8Z" fill="url(#fold)" stroke="#d4fbff" stroke-width="1.2"/>
+    <path d="M39 169c38 7 45 30 74 38 24 7 53 10 63 26H39Z" fill="url(#waves)" opacity=".67"/>
+    <path d="M39 180c21 20 38 21 64 22 25 1 54 8 73 30H39Z" fill="url(#waves)" opacity=".74"/>
+  </g>
+  <ellipse cx="126" cy="149" rx="80" ry="61" fill="url(#mark-shadow)"/>
+  <g fill="none" stroke="url(#braces)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+    <use xlink:href="#left-brace"/>
+    <use xlink:href="#left-brace" transform="translate(258) scale(-1 1)"/>
+  </g>
+  <use xlink:href="#connector" fill="none" stroke="#80c0f5" stroke-width="5.5" stroke-linecap="round" transform="translate(0 1.6)"/>
+  <use xlink:href="#connector" fill="none" stroke="#f3fcff" stroke-width="3.5" stroke-linecap="round"/>
+  <g stroke="#63b9f3" stroke-opacity=".55" stroke-width=".8">
+    <circle cx="105" cy="135" r="10.5" fill="url(#node-pale)"/>
+    <circle cx="151" cy="135" r="11" fill="url(#node-pale)"/>
+    <circle cx="141.5" cy="105.5" r="10.5" fill="url(#node-blue)"/>
+    <circle cx="141.5" cy="165" r="10.5" fill="url(#node-blue)"/>
+  </g>
+</svg>

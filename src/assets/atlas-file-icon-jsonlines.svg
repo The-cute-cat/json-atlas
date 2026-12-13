@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16" height="16" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#f6f4f5"/>
+      <stop offset=".55" stop-color="#f2f0f5"/>
+      <stop offset="1" stop-color="#fffaf2"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#fffef8"/>
+      <stop offset=".6" stop-color="#e7ded8"/>
+      <stop offset="1" stop-color="#eed095"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="1" y1="0" x2="0" y2="1">
+      <stop stop-color="#ffa443"/>
+      <stop offset=".57" stop-color="#ffd892"/>
+      <stop offset="1" stop-color="#fff9e5"/>
+    </linearGradient>
+    <radialGradient id="fold-shadow">
+      <stop stop-color="#ed9954" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#ed9954" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="waves" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#ff9c22"/>
+      <stop offset="1" stop-color="#fff3c8"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2=".15" y2="1">
+      <stop stop-color="#ffcd00"/>
+      <stop offset="1" stop-color="#ff6c00"/>
+    </linearGradient>
+    <linearGradient id="line-ink" x1="0" y1="0" x2=".1" y2="1">
+      <stop stop-color="#ffc100"/>
+      <stop offset=".55" stop-color="#ff9900"/>
+      <stop offset="1" stop-color="#ff7800"/>
+    </linearGradient>
+    <path id="sheet" d="M73 22h71q10 0 19 10l42 42q10 10 10 23v110q0 30-30 31H73q-33 0-33-31V56q0-34 33-34Z"/>
+    <clipPath id="sheet-clip"><use xlink:href="#sheet"/></clipPath>
+    <path id="left-brace" d="M94 91h-2c-10 0-14 8-14 18v9c0 10-6 15-14 19 8 4 14 10 14 20v9c0 11 5 18 16 18"/>
+  </defs>
+  <use xlink:href="#sheet" fill="url(#paper)" stroke="url(#rim)" stroke-width="2.4"/>
+  <g clip-path="url(#sheet-clip)">
+    <use xlink:href="#sheet" fill="none" stroke="#fff" stroke-width="6" opacity=".35"/>
+    <ellipse cx="186" cy="74" rx="42" ry="26" fill="url(#fold-shadow)"/>
+    <path d="M157 27c6 3 11 9 16 14l36 37q-14-5-28-6-18-1-18-20V38q0-5-6-11Z" fill="url(#fold)" stroke="#fff9e5" stroke-width="1.5"/>
+    <path d="M39 195c32-2 48 18 80 29 18 6 38 9 73 15H39Z" fill="url(#waves)" opacity=".56"/>
+    <path d="M32 215c32-6 49 7 76 15 26 8 54 10 78 12H32Z" fill="url(#waves)" opacity=".38"/>
+  </g>
+  <g fill="none" stroke="url(#ink)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+    <use xlink:href="#left-brace"/>
+    <use xlink:href="#left-brace" transform="translate(255) scale(-1 1)"/>
+  </g>
+  <g fill="url(#line-ink)">
+    <rect x="94" y="108" width="50" height="13" rx="6.5"/>
+    <rect x="94" y="130.5" width="69" height="13.5" rx="6.75"/>
+    <rect x="94" y="153.5" width="39" height="13" rx="6.5"/>
+  </g>
+</svg>

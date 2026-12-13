@@ -435,6 +435,12 @@ test('only double-clicking a branch line jumps to its parent and optionally coll
   const highlighted = () => tree.querySelectorAll('.branch-parent-arrival');
   const line = child.children.find(el => el.classList.contains('branch-line-target'));
   const outerLine = parent.children.find(el => el.classList.contains('branch-line-target'));
+  const nestedGroup = child.parentElement;
+  tree.listeners.get('pointerover')({type:'pointerover', target:line});
+  assert(nestedGroup.classList.contains('branch-line-hover'));
+  assert.equal(parent.parentElement.classList.contains('branch-line-hover'), false);
+  tree.listeners.get('pointerout')({type:'pointerout', target:line, relatedTarget:outerLine});
+  assert.equal(nestedGroup.classList.contains('branch-line-hover'), false);
   const clickLine = () => tree.listeners.get('click')({target:line});
   const doubleClickLine = (target = line) => tree.listeners.get('dblclick')({target});
   const select = elements.get('optBranchLineAction');
@@ -1837,7 +1843,10 @@ test('tree sessions restore the visible page even when no child branch is expand
   const doc=api.buildDoc(text,'paged.json',text.length);
   api.add(doc); api.activateDoc(doc.id);
   await flush();
-  await api.expandOne(elements.get('tree').firstElementChild,undefined,3000);
+  const root = elements.get('tree').firstElementChild;
+  await api.expandOne(root);
+  assert.equal(root.querySelectorAll('.tree-node').length, PAGE_SIZE);
+  await api.expandOne(root,undefined,3000);
   api.saveSession();
   const restarted=reader(storage);
   await restarted.flush();

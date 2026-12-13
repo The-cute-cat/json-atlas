@@ -4,9 +4,13 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import com.intellij.ide.projectView.ProjectView;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.fileEditor.ex.FileEditorManagerEx;
 import com.intellij.openapi.options.SearchableConfigurable;
+import com.intellij.openapi.project.ProjectManager;
+import com.intellij.ui.IconDeferrer;
 import com.intellij.ui.components.JBCheckBox;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.table.JBTable;
@@ -23,6 +27,7 @@ import java.util.Map;
 public final class AtlasSettings implements SearchableConfigurable {
     // Retain the key written by earlier plugin versions.
     private static final String KEY = "json.atlas.preview.settings";
+    private static final String FILE_ICONS_KEY = "json.atlas.file.icons";
     public interface Listener { void changed(); }
     static final Topic<Listener> CHANGED = Topic.create("JSON Atlas Local preview settings changed", Listener.class);
     private static final List<String> MENU_IDS = List.of("ctxCopyPath", "ctxExpandSubtree", "ctxCollapse",
@@ -32,9 +37,14 @@ public final class AtlasSettings implements SearchableConfigurable {
     private final Map<String, JComponent> fields = new LinkedHashMap<>();
     private JBTable table;
     private JPanel panel;
+    private JBCheckBox fileIcons;
 
     static String stored() {
         return PropertiesComponent.getInstance().getValue(KEY, "{}");
+    }
+
+    static boolean useAtlasFileIcons() {
+        return PropertiesComponent.getInstance().getBoolean(FILE_ICONS_KEY);
     }
 
     @Override public @NotNull String getId() { return "json.atlas.settings"; }
@@ -43,6 +53,9 @@ public final class AtlasSettings implements SearchableConfigurable {
     @Override
     public JComponent createComponent() {
         var form = FormBuilder.createFormBuilder();
+        fileIcons = new JBCheckBox(AtlasLanguage.text(
+            "Use JSON Atlas Local file icons", "使用 JSON Atlas Local 文件图标"));
+        form.addComponent(fileIcons);
         choices(form, "theme", AtlasLanguage.text("Preview theme:", "预览主题"), new Choice("system", AtlasLanguage.text("Follow IDE", "跟随 IDE")), new Choice("light", AtlasLanguage.text("Light", "浅色")), new Choice("dark", AtlasLanguage.text("Dark", "深色")));
         checkbox(form, "legacyTreeLayout", AtlasLanguage.text("Use horizontal tree layout", "使用横向树形布局"));
         choices(form, "defaultLevels", AtlasLanguage.text("Default expansion levels:", "默认展开层数"), 0, 1, 2, 3);
@@ -110,6 +123,7 @@ public final class AtlasSettings implements SearchableConfigurable {
 
     @Override
     public void reset() {
+        fileIcons.setSelected(useAtlasFileIcons());
         var saved = read();
         fields.forEach((key, field) -> {
             var value = saved.get(key);
@@ -164,13 +178,23 @@ public final class AtlasSettings implements SearchableConfigurable {
         return data;
     }
 
-    @Override public boolean isModified() { return panel != null && !values().equals(baseline); }
+    @Override public boolean isModified() {
+        return panel != null && (fileIcons.isSelected() != useAtlasFileIcons() || !values().equals(baseline));
+    }
 
     @Override
     public void apply() {
         if (table.isEditing()) table.getCellEditor().stopCellEditing();
         baseline = values();
         PropertiesComponent.getInstance().setValue(KEY, baseline.toString());
+        if (fileIcons.isSelected() != useAtlasFileIcons()) {
+            PropertiesComponent.getInstance().setValue(FILE_ICONS_KEY, fileIcons.isSelected(), false);
+            IconDeferrer.getInstance().clearCache();
+            for (var project : ProjectManager.getInstance().getOpenProjects()) {
+                ProjectView.getInstance(project).refresh();
+                FileEditorManagerEx.getInstanceEx(project).refreshIcons();
+            }
+        }
         ApplicationManager.getApplication().getMessageBus().syncPublisher(CHANGED).changed();
     }
 
@@ -179,5 +203,6 @@ public final class AtlasSettings implements SearchableConfigurable {
         fields.clear();
         table = null;
         panel = null;
+        fileIcons = null;
     }
 }

@@ -10,6 +10,7 @@ import com.intellij.openapi.fileTypes.PlainTextFileType;
 import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.util.Key;
 import com.intellij.openapi.util.UserDataHolderBase;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.LightVirtualFile;
@@ -23,26 +24,35 @@ import java.beans.PropertyChangeListener;
 
 public final class AtlasEditorProvider implements FileEditorProvider, DumbAware {
     private static final Logger LOG = Logger.getInstance(AtlasEditorProvider.class);
+    private static final Key<VirtualFile> PREVIEW_SOURCE = Key.create("json.atlas.preview.source");
 
     static void open(Project project, VirtualFile source) {
         var manager = FileEditorManager.getInstance(project);
         for (var file : manager.getOpenFiles()) {
-            if (file instanceof PreviewFile preview && preview.source.equals(source)) {
-                manager.openFile(preview, true);
+            if (source.equals(file.getUserData(PREVIEW_SOURCE))) {
+                manager.openFile(file, true);
                 return;
             }
         }
-        manager.openFile(new PreviewFile(source), true);
+        // The IDE keeps closed preview files in its tab history, including during plugin unload.
+        var preview = new LightVirtualFile(source.getName() + " [JSON Atlas Local]", PlainTextFileType.INSTANCE, "");
+        preview.putUserData(PREVIEW_SOURCE, source);
+        preview.setWritable(false);
+        manager.openFile(preview, true);
+    }
+
+    static VirtualFile previewSource(VirtualFile file) {
+        return file == null ? null : file.getUserData(PREVIEW_SOURCE);
     }
 
     @Override
     public boolean accept(@NotNull Project project, @NotNull VirtualFile file) {
-        return file instanceof PreviewFile;
+        return previewSource(file) != null;
     }
 
     @Override
     public @NotNull FileEditor createEditor(@NotNull Project project, @NotNull VirtualFile file) {
-        return new AtlasEditor(project, (PreviewFile) file);
+        return new AtlasEditor(project, file, previewSource(file));
     }
 
     @Override
@@ -55,31 +65,21 @@ public final class AtlasEditorProvider implements FileEditorProvider, DumbAware 
         return FileEditorPolicy.HIDE_DEFAULT_EDITOR;
     }
 
-    private static final class PreviewFile extends LightVirtualFile {
-        private final VirtualFile source;
-
-        private PreviewFile(VirtualFile source) {
-            super(source.getName() + " [JSON Atlas Local]", PlainTextFileType.INSTANCE, "");
-            this.source = source;
-            setWritable(false);
-        }
-    }
-
     private static final class AtlasEditor extends UserDataHolderBase implements FileEditor {
-        private final PreviewFile file;
+        private final VirtualFile file;
         private final JComponent component;
 
-        private AtlasEditor(Project project, PreviewFile file) {
+        private AtlasEditor(Project project, VirtualFile file, VirtualFile source) {
             this.file = file;
-            this.component = createComponent(project);
+            this.component = createComponent(project, source);
         }
 
-        private JComponent createComponent(Project project) {
+        private JComponent createComponent(Project project, VirtualFile source) {
             if (!JBCefApp.isSupported()) {
                 return new JBLabel(AtlasLanguage.text("The IDE's embedded browser (JCEF) is unavailable.", "IDE 的内嵌浏览器（JCEF）不可用。"), SwingConstants.CENTER);
             }
             try {
-                var preview = new PreviewBrowser(project, file.source.toNioPath());
+                var preview = new PreviewBrowser(project, source.toNioPath());
                 Disposer.register(this, preview);
                 return preview.component();
             } catch (Exception error) {

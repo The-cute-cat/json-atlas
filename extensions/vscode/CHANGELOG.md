@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 新增可选的 JSON Atlas Local 文件图标主题，修复预览画布和底栏两侧的留白。
+
 - 在画布空白处右键，可为小于 8 MiB 的有效 JSON 生成数据类并复制代码。文件超出预览上限时会提示使用桌面版。
 
 - 扩展更名为 JSON Atlas Local，扩展标识为 `The-cute-cat.json-atlas-local`。

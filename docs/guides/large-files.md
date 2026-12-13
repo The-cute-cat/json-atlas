@@ -28,7 +28,7 @@ Under **Performance and memory → Large-file index rebuild**, **Smart rebuild**
 
 ## Keep expanded trees responsive
 
-- **Expand in pages.** Open a branch to load its immediate children. An in-memory branch normally shows up to 3,000 items per page and builds large pages in batches. An indexed branch shows up to 100 items per page. Use the controls at the end of a branch to replace its current page with another. Collapsing a branch releases its child nodes and cancels pending page requests.
+- **Expand in pages.** Open a branch to load its immediate children. In-memory branches with more than 3,000 children and indexed branches show up to 100 items per page. Other in-memory branches open in a single page. Use the controls at the end of a branch to replace its current page with another. Collapsing a branch releases its child nodes and cancels pending page requests.
 - **Draw near the viewport.** Once an in-memory tree has more than 1,500 mounted nodes, the browser can skip layout and painting for off-screen content with `content-visibility`. In indexed mode, supported WebViews use a buffer around the viewport. Distant leaf cards can be replaced by same-size placeholders, and their page data can become eligible for cache eviction. Panning back or selecting a search match restores the card on demand.
 - **Limit bulk expansion.** **Expand all** or **Expand current page** walks the current pages of branches. Bulk expansion stops at about 5,000 mounted nodes. The last loaded page can take the count past this threshold. Choose **Trim distant nodes** to release distant unread nodes while preserving the reading area and its parent paths. Use the placeholder's restore button or search to reopen trimmed content.
 

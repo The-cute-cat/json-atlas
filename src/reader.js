@@ -2604,6 +2604,20 @@ tree.addEventListener('pointerdown', e => {
 });
 tree.addEventListener('focusin', e => nodeBudget.touch(e.target.closest('.tree-node')));
 
+function branchLineGroup(target){
+  return target?.classList?.contains('branch-line-target') ? target.parentElement?.parentElement : null;
+}
+
+function updateBranchLineHover(event){
+  const group = branchLineGroup(event.target);
+  if(group && group !== branchLineGroup(event.relatedTarget)){
+    group.classList.toggle('branch-line-hover', event.type === 'pointerover');
+  }
+}
+
+tree.addEventListener('pointerover', updateBranchLineHover);
+tree.addEventListener('pointerout', updateBranchLineHover);
+
 function updateVirtualization(){
   const nodes = tree.querySelectorAll('.tree-node');
   const n = nodes.length;

@@ -186,7 +186,7 @@ Regex supports groups, character classes, repetition, anchors, and Unicode prope
 
 Open **View → Settings…** and choose **Performance and memory → Large-file threshold**. The default is 64 MB. The desktop app indexes larger files on disk and can reuse a saved index after restart. See the [large-file guide](docs/guides/large-files.md) for threshold options, index reuse, and memory settings.
 
-- **Paged expansion:** in-memory trees create up to 3,000 children per page in batches. Indexed trees read up to 100 items per page. *Expand all* and *Expand current page* work with each branch's current page. Bulk expansion pauses at around 5,000 displayed nodes. Use *Trim distant nodes* or collapse branches to continue.
+- **Paged expansion.** In-memory branches with more than 3,000 children and indexed branches show up to 100 items per page. Other in-memory branches open in a single page. *Expand all* and *Expand current page* work with each branch's current page. Bulk expansion pauses at around 5,000 displayed nodes. Use *Trim distant nodes* or collapse branches to continue.
 - **Viewport-aware rendering:** large in-memory trees defer layout and painting for off-screen nodes. Indexed trees can replace distant leaf cards with same-size placeholders and restore them as you pan back or select a search result.
 - The indexed page cache has a fixed budget and prioritizes displayed pages. Search lists up to 1,000 matches. Changing the query or closing the document cancels the background search.
 - Long fields show a preview; a single full-text read or copy is capped at 8 MiB. Search is not subject to this limit.

@@ -34,7 +34,8 @@ export function pagedChildren(node, container, source, path, render, changed, fi
     };
     return button;
   };
-  const pageSize = () => source.paged === false && !compact ? MAX_RENDERED_CHILDREN : PAGE_SIZE;
+  const pageSize = () => source.paged === false && !compact && (node._childCount ?? 0) <= MAX_RENDERED_CHILDREN
+    ? MAX_RENDERED_CHILDREN : PAGE_SIZE;
   const show = (key, offset = Math.max(0, mountedStart), deferChange = false) => {
     if (pending && Object.is(key, pendingKey) && offset === pendingOffset) return pending;
     const request = ++generation;
@@ -53,7 +54,6 @@ export function pagedChildren(node, container, source, path, render, changed, fi
     pending = Promise.resolve().then(async () => {
       try {
         if (signal.aborted || request !== generation) return false;
-        // Disk-backed sources and reclaimed branches keep their smaller I/O pages.
         const limit = pageSize();
         const page = await source.getChildren(path, { offset, key, firstArrayOnly, signal, limit });
         if (signal.aborted || request !== generation) return false;

@@ -13,7 +13,7 @@ import java.util.Set;
 public final class OpenPreviewAction extends DumbAwareAction {
     private static final Set<String> EXTENSIONS = Set.of("json", "jsonl", "ndjson", "jsonlines");
 
-    private static boolean canPreview(VirtualFile file) {
+    static boolean canPreview(VirtualFile file) {
         return file != null && file.isValid() && !file.isDirectory() && file.isInLocalFileSystem()
             && file.getExtension() != null && EXTENSIONS.contains(file.getExtension().toLowerCase(Locale.ROOT));
     }

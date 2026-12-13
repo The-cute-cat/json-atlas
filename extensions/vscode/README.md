@@ -20,6 +20,8 @@ Open local JSON and JSON Lines files as an interactive tree beside the VS Code t
 
 Open **Settings → Extensions → JSON Atlas Local**, or search for `@ext:The-cute-cat.json-atlas-local`. Set the preview theme, tree layout, initial expansion depth, array labels, JSON Lines handling, Vim-style navigation, and node menu visibility and order. The node menu order can be edited in `settings.json`.
 
+To use the plugin's JSON file icons in Explorer and editor tabs, choose **JSON Atlas Local** under **Preferences: File Icon Theme**. To turn them off, select your previous file icon theme. VS Code applies one file icon theme to the whole window, so other files and folders use this theme's fallback icons.
+
 Preferences saved by earlier versions migrate to VS Code user settings. Any values already configured there take precedence.
 
 ## Supported files

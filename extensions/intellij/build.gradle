@@ -54,4 +54,7 @@ tasks.named('processResources') {
     }
     from(preview)
     from(changelog)
+    from(layout.projectDirectory.dir('../../src/assets')) {
+        include 'atlas-file-icon*.svg'
+    }
 }
