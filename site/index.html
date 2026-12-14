@@ -17,6 +17,7 @@
   <meta property="og:image:alt" content="JSON Atlas 的树形画布与字段搜索界面" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="stylesheet" href="style.css" />
+  <script type="module" src="language.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">跳到正文</a>
@@ -72,13 +73,13 @@
     </section>
     <section id="editions" class="editions section">
       <div class="wrap">
-        <div class="section-heading"><h2>下载与试用</h2><p>在线试用版随站点构建更新。桌面下载包的功能与变化见对应版本的<a href="https://github.com/The-cute-cat/json-atlas/releases">发布说明</a>和<a href="https://github.com/The-cute-cat/json-atlas/blob/main/CHANGELOG.md">更新记录</a>。稳定版也可从 <a href="https://apps.microsoft.com/detail/9NXP62ZFCJXD">Microsoft Store</a> 安装。</p></div>
+        <div class="section-heading"><h2>下载与试用</h2><p>在线试用版随站点构建更新。桌面下载包的功能与变化见对应版本的<a href="https://github.com/The-cute-cat/json-atlas/releases">发布说明</a>和<a href="https://github.com/The-cute-cat/json-atlas/blob/main/CHANGELOG.md">更新记录</a>。稳定版也可从 <a href="https://apps.microsoft.com/detail/9NXP62ZFCJXD">Microsoft Store</a>安装。</p></div>
         <div class="edition-grid">
           <article class="edition"><div class="edition-title"><h3>浏览器版</h3><span class="pill">即开即用</span></div><p>先用一份小文件，感受树形阅读与搜索。</p><ul><li>在浏览器本地解析文件，不上传文件内容</li><li>通过顶部菜单打开文件、切换视图和编辑</li><li>保存时下载修改后的副本</li><li>默认读取上限 64 MiB，可在设置中调到 256 MiB</li></ul><a class="button secondary" href="app.html">打开浏览器版 <span aria-hidden="true">→</span></a><p class="edition-note">可将试用页另存为 HTML，离线打开。浏览器限制可能影响后台任务。</p></article>
-          <article class="edition desktop"><div class="edition-title"><h3>Windows 桌面版</h3><span class="pill">完整文件工作流</span></div><p>适合经常阅读本地文件，或处理较大的数据。</p><ul><li>支持本地文件打开、保存与文件关联</li><li>超过阈值的大型 JSON 和 JSONL 可建立磁盘索引</li><li>默认阈值 64 MiB，可选 32、128 或 256 MiB</li><li>提供安装包和免安装版</li></ul><a class="button primary" href="https://github.com/The-cute-cat/json-atlas/releases">查看 Windows 下载 <span aria-hidden="true">↗</span></a><p class="edition-note">Windows 10 / 11 x64 · 需要 WebView2。发布页提供稳定版和已公开的预发布版，稳定版也可从 <a href="https://apps.microsoft.com/detail/9NXP62ZFCJXD">Microsoft Store</a> 安装。</p></article>
+          <article class="edition desktop"><div class="edition-title"><h3>Windows 桌面版</h3><span class="pill">完整文件工作流</span></div><p>适合经常阅读本地文件，或处理较大的数据。</p><ul><li>支持本地文件打开、保存与文件关联</li><li>超过阈值的大型 JSON 和 JSONL 可建立磁盘索引</li><li>默认阈值 64 MiB，可选 32、128 或 256 MiB</li><li>提供安装包和免安装版</li></ul><a class="button primary" href="https://github.com/The-cute-cat/json-atlas/releases">查看 Windows 下载 <span aria-hidden="true">↗</span></a><p class="edition-note">Windows 10 / 11 x64 · 需要 WebView2。发布页提供稳定版和已公开的预发布版，稳定版也可从 <a href="https://apps.microsoft.com/detail/9NXP62ZFCJXD">Microsoft Store</a>安装。</p></article>
         </div>
-        <p class="platform-note">GitHub 发布页提供的 Windows 安装包和免安装版程序未配置 Windows 代码签名，可能显示 SmartScreen 提示。带有构建证明的附件可以验证来源和完整性。<a href="https://github.com/The-cute-cat/json-atlas/blob/main/docs/README.zh-CN.md#验证发布附件">查看验证方法</a>。</p>
-        <p class="platform-note">Linux x86_64 桌面从 0.6.0 正式版起在<a href="https://github.com/The-cute-cat/json-atlas/releases">发布页</a>提供 DEB、RPM 和 AppImage。<a href="https://github.com/The-cute-cat/json-atlas/blob/main/docs/README.zh-CN.md#linux-桌面版">查看支持的发行版和安装方法</a>。</p>
+        <p class="platform-note">GitHub 发布页提供的 Windows 安装包和免安装版程序未配置 Windows 代码签名，可能显示 SmartScreen 提示。带有构建证明的附件可以验证来源和完整性。<a href="https://github.com/The-cute-cat/json-atlas/blob/main/docs/README.zh-CN.md#验证发布附件" data-english-href="https://github.com/The-cute-cat/json-atlas/blob/main/README.md#verify-release-downloads">查看验证方法</a>。</p>
+        <p class="platform-note">Linux x86_64 桌面从 0.6.0 正式版起在<a href="https://github.com/The-cute-cat/json-atlas/releases">发布页</a>提供 DEB、RPM 和 AppImage。<a href="https://github.com/The-cute-cat/json-atlas/blob/main/docs/README.zh-CN.md#linux-桌面版" data-english-href="https://github.com/The-cute-cat/json-atlas/blob/main/README.md#install">查看支持的发行版和安装方法</a>。</p>
         <p class="platform-note">macOS 15 及以上的 Apple 芯片设备可试用 <a href="https://github.com/The-cute-cat/json-atlas/actions/workflows/macos-preview.yml">macOS 测试构建</a>。下载构建产物需要登录 GitHub。</p>
       </div>
     </section>
@@ -89,11 +90,11 @@
         <details><summary>支持 JSONL 和有问题的行吗？</summary><p>支持 .jsonl、.ndjson 和 .jsonlines。默认跳过无法解析的行，也可在设置中启用严格模式。如果跳过了坏行，请用「另存为」保留原始文件。</p></details>
         <details><summary>能编辑多大的文件？</summary><p>树形编辑和 IDE 面向以内存方式载入的文件。设计模式适用于小于设定上限的 JSON，默认 8 MiB，最高可设为 32 MiB。磁盘索引模式提供只读树形视图。</p></details>
         <details><summary>未保存的设计能恢复吗？</summary><p>设计中的未保存修改会在本机暂存，重启时可以恢复。保存或确认放弃修改后，应用会移除对应草稿。</p></details>
-        <details><summary>遇到问题，怎样提供有效反馈？</summary><p>请在 <a href="https://github.com/The-cute-cat/json-atlas/issues">GitHub Issues</a> 提供应用版本、系统、操作步骤和脱敏后的最小样例。也欢迎分享你实际使用的场景，或通过 Pull Request 改进文档与代码。</p></details>
+        <details><summary>遇到问题，怎样提供有效反馈？</summary><p>请在 <a href="https://github.com/The-cute-cat/json-atlas/issues">GitHub Issues</a>提供应用版本、系统、操作步骤和脱敏后的最小样例。也欢迎分享你实际使用的场景，或通过 Pull Request 改进文档与代码。</p></details>
       </div>
     </section>
     <section class="closing wrap"><div><p class="eyebrow">从你手上的一份 JSON 开始</p><h2>复杂数据，也能清楚地读。</h2></div><a class="button primary" href="app.html">立即试用 <span aria-hidden="true">→</span></a></section>
   </main>
-  <footer class="wrap"><a class="brand" href="#">JSON Atlas</a><span>免费开源 · Apache-2.0</span><nav aria-label="项目链接"><a href="https://github.com/The-cute-cat/json-atlas">源码</a><a href="https://github.com/The-cute-cat/json-atlas/blob/main/docs/README.zh-CN.md">使用说明</a><a href="https://github.com/The-cute-cat/json-atlas/blob/main/CHANGELOG.md">更新记录</a><a href="privacy.html">隐私政策</a><a href="https://github.com/The-cute-cat/json-atlas/issues">反馈</a></nav></footer>
+  <footer class="wrap"><a class="brand" href="#">JSON Atlas</a><span>免费开源 · Apache-2.0</span><nav aria-label="项目链接"><a href="https://github.com/The-cute-cat/json-atlas">源码</a><a href="https://github.com/The-cute-cat/json-atlas/blob/main/docs/README.zh-CN.md" data-english-href="https://github.com/The-cute-cat/json-atlas/blob/main/README.md">使用说明</a><a href="https://github.com/The-cute-cat/json-atlas/blob/main/CHANGELOG.md">更新记录</a><a href="privacy.html">隐私政策</a><a href="https://github.com/The-cute-cat/json-atlas/issues">反馈</a></nav></footer>
 </body>
 </html>

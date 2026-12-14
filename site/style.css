@@ -98,7 +98,7 @@ img {
   max-width:850px;
   padding-block:40px 64px;
 }
-.privacy-document section + section {
+.privacy-document section:not([hidden]) + section {
   margin-top:48px;
   padding-top:28px;
   border-top:1px solid var(--line);

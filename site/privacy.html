@@ -8,17 +8,18 @@
   <link rel="icon" href="assets/app-icon.png" />
   <link rel="canonical" href="https://the-cute-cat.github.io/json-atlas/privacy.html" />
   <link rel="stylesheet" href="style.css" />
+  <script type="module" src="privacy-language.js"></script>
 </head>
 <body>
-  <a class="skip" href="#main">跳到正文</a>
+  <a class="skip" href="#main" data-english-label="Skip to content">跳到正文</a>
   <header class="nav">
     <div class="wrap nav-inner">
       <a class="brand" href="index.html"><img src="assets/app-icon.png" width="32" height="32" alt="" /><span>JSON Atlas</span></a>
-      <a class="nav-try" href="#english" lang="en">English</a>
+      <a class="nav-try" href="#english" lang="en" id="privacy-language-link">English</a>
     </div>
   </header>
   <main id="main" class="wrap privacy-document">
-    <section>
+    <section id="chinese" lang="zh-CN" data-description="了解 JSON Atlas 如何处理本地文档、阅读记录、索引缓存和更新检查。">
       <h1>隐私政策</h1>
       <p>本政策适用于由 The_cute_cat 发布的 JSON Atlas 桌面应用和网页版。你可以不登录账号直接使用应用。</p>
 
@@ -36,24 +37,24 @@
       <p>未经请求的推广、自动化群发、垃圾邮件及与 JSON Atlas 用户支持或隐私事务无关的邮件不予回复。</p>
     </section>
 
-    <section id="english" lang="en">
-      <h2>Privacy Policy</h2>
+    <section id="english" lang="en" data-description="Learn how JSON Atlas handles local documents, reading history, index caches, and update checks.">
+      <h1>Privacy Policy</h1>
       <p>This policy applies to the JSON Atlas desktop and browser apps published by The_cute_cat. You can use JSON Atlas without an account.</p>
 
-      <h3>Local document processing</h3>
+      <h2>Local document processing</h2>
       <p>JSON Atlas accesses files you choose to open, content you paste, and files it needs to reopen when session restore is enabled. Parsing, search, disk indexing, editing, and data model export run on your device. JSON Atlas does not upload document contents or local file paths.</p>
 
-      <h3>Data saved on your device</h3>
+      <h2>Data saved on your device</h2>
       <p>JSON Atlas saves settings, templates, and reading state locally. Depending on the features and settings you use, it may also retain recently opened file paths, unsaved design drafts, disk indexes for large files, and browser copies for reopening files. You can turn off file reopening and browser file copies or explicitly discard design drafts. You can also clear local app data or the browser's site data. You manage any documents saved to other locations.</p>
 
-      <h3>Network requests</h3>
+      <h2>Network requests</h2>
       <p>Manual and automatic desktop update checks request public release information from GitHub. These requests do not include your documents. GitHub receives standard network information such as your IP address. You can disable automatic checks in the update dialog. When you visit the project site or follow an external link, the destination handles your requests under its own policy.</p>
 
-      <h3>Contact</h3>
+      <h2>Contact</h2>
       <p>For privacy questions, requests for help managing your local data, or corrections, email <a href="mailto:support@hopecat.dpdns.org">support@hopecat.dpdns.org</a>. Contact details and materials you send are used to respond to your request. Remove sensitive information from any sample files before sharing them.</p>
       <p>Unsolicited promotions, automated bulk mail, spam, and messages unrelated to JSON Atlas support or privacy will receive no reply.</p>
     </section>
   </main>
-  <footer class="wrap"><a class="brand" href="index.html">JSON Atlas</a><a href="index.html">返回项目首页 / Project home</a></footer>
+  <footer class="wrap"><a class="brand" href="index.html">JSON Atlas</a><a href="index.html" data-english-label="Project home">返回项目首页</a></footer>
 </body>
 </html>
