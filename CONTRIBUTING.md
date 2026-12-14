@@ -153,17 +153,19 @@ node scripts/check-release.js
 | `vX.Y.Z-alpha.N`、`vX.Y.Z-beta.N`、`vX.Y.Z-rc.N` | 预发布草稿 | NSIS 安装包、免安装 ZIP | DEB、RPM、AppImage 测试包 |
 | `vX.Y.Z` | 正式版草稿 | NSIS 安装包、MSI 安装包、免安装 ZIP | 从 0.6.0 起提供 DEB、RPM、AppImage |
 
-标签包含插件源码时，**Release** 工作流还会构建并上传 `json-atlas-local-<插件版本>.vsix` 与 `json-atlas-intellij-<插件版本>.zip` 到同一个草稿。插件版本取自各自的构建配置，可以与桌面应用标签不同。重跑早期标签时，仅构建该标签包含的产物，旧标签的 VSIX 沿用当时的扩展名。
+发布附件使用平台前缀。Windows 使用 `windows-x64-<版本>-setup.exe`、`windows-x64-<版本>-portable.zip` 和按语言命名的 MSI，Linux 使用 `linux-x64-<版本>` 加相应扩展名。重跑早期标签时沿用该版本的附件命名。
 
-Windows 安装包与 IDE 插件并行构建，两个任务都成功后才会附加插件。如果插件构建失败，Windows 草稿仍可生成。请修复失败任务并确认资产齐全后再公开草稿。
+标签包含插件源码时，**Release** 工作流还会构建并上传 `vscode-<插件版本>.vsix` 和 `intellij-<插件版本>.zip` 到同一个草稿。插件版本取自各自的构建配置，可以与桌面应用标签不同。
+
+Windows、Linux 和 IDE 插件的最终文件由各自的构建任务生成证明。上传结束后，「验证草稿附件构建证明」任务会重新下载草稿附件，核对全部文件的 SHA-256 摘要及本次工作流签发的证明。该任务通过后，再由维护者公开草稿。
 
 维护者验证安装包和发布说明后，再到 GitHub Releases 公开草稿。预发布用户可从 Releases 页面手动下载，应用内检查更新面向正式版。预发布验证完成后，将各处版本号更新为正式版（例如 `0.5.0`），提交并推送新的正式版标签 `v0.5.0`。
 
 在 GitHub 上公开正式版草稿后，**Publish VS Code Extension** 工作流会下载该发布页上的 JSON Atlas Local VSIX，再通过 OIDC 上传到 Marketplace。首次发布前，在 Marketplace 的 Trusted Publishing 策略中指定仓库 `The-cute-cat/json-atlas` 和工作流文件 `publish-vscode.yml`，Environment 留空。商店发布失败时，可在 Actions 中重跑该工作流。
 
-IntelliJ 插件首次上架需要登录 [JetBrains Marketplace](https://plugins.jetbrains.com/) 并手动上传 `json-atlas-intellij-<插件版本>.zip`。完成首次上传后，在 JetBrains Marketplace 的 **My Tokens** 创建令牌，并将它存入仓库的 Actions secret `JETBRAINS_MARKETPLACE_TOKEN`。后续 GitHub 正式版公开时，**Publish IntelliJ Platform Plugin** 会把发布页上的同一份 ZIP 提交到 JetBrains Marketplace 的稳定渠道。每次提交新的插件内容时，发布前更新 IntelliJ 插件自己的版本号。JetBrains 审核进度可在插件页面查看。
+IntelliJ 插件首次上架需要登录 [JetBrains Marketplace](https://plugins.jetbrains.com/) 并手动上传发布页的插件 ZIP。完成首次上传后，在 JetBrains Marketplace 的 **My Tokens** 创建令牌，并将它存入仓库的 Actions secret `JETBRAINS_MARKETPLACE_TOKEN`。后续 GitHub 正式版公开时，**Publish IntelliJ Platform Plugin** 会把发布页上的同一份 ZIP 提交到 JetBrains Marketplace 的稳定渠道。每次提交新的插件内容时，发布前更新 IntelliJ 插件自己的版本号。JetBrains 审核进度可在插件页面查看。
 
-免安装版 `JSON-Atlas-<tag>-portable.zip` 解压后直接运行 `json-atlas.exe`，依赖系统已安装 WebView2 Runtime。免安装版不注册文件关联、不提供卸载入口，草稿确认时一并验证。不要向仓库提交签名证书或其他凭据。
+免安装版 `windows-x64-<版本>-portable.zip` 解压后直接运行 `json-atlas.exe`，依赖系统已安装 WebView2 Runtime。免安装版不注册文件关联、不提供卸载入口，草稿确认时一并验证。不要向仓库提交签名证书或其他凭据。
 
 ## Microsoft Store
 

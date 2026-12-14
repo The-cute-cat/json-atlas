@@ -42,8 +42,11 @@ export const maintainIndexCache = (action, paths = [], destination = null) =>
   invokeDocument('maintain_index_cache', { action, paths, destination });
 export const selectNativeFiles = () => invokeDocument('select_documents');
 export const restartApplication = () => invoke('restart_application');
-export const linuxUpdateAsset = version => invoke('linux_update_asset', { version });
-export const openReleasePage = (version = null) => invoke('open_release_page', { version });
+export const linuxUpdateAssets = version => invoke('linux_update_assets', { version });
+export const openReleasePage = (download = null) => invoke('open_release_page', {
+  version: download?.version ?? null,
+  asset: download?.asset ?? null
+});
 export const saveDocumentCopy = (name, text, originalPath, protectedPaths = [], codeExtension) =>
   invokeDocument('save_document_copy', { name, text, originalPath, protectedPaths, codeExtension });
 export const saveNativeDocument = (path, text, expectedText) => invokeDocument('save_document', { path, text, expectedText });

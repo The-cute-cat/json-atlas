@@ -29,11 +29,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          gh release download --repo "$GITHUB_REPOSITORY" --pattern 'json-atlas-local-*.vsix' --dir vsix -- "$RELEASE_TAG"
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern 'vscode-*.vsix' --pattern 'json-atlas-local-*.vsix' --dir vsix -- "$RELEASE_TAG"
       - name: 通过 OIDC 发布 VSIX
         run: |
           shopt -s nullglob
-          packages=(vsix/json-atlas-local-*.vsix)
+          packages=(vsix/vscode-*.vsix vsix/json-atlas-local-*.vsix)
           if [[ ${#packages[@]} != 1 || ! -s "${packages[0]}" ]]; then
             echo '正式发布页应包含一个非空的 JSON Atlas Local VSIX' >&2
             exit 1

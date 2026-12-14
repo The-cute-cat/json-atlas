@@ -25,19 +25,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          gh release download --repo "$GITHUB_REPOSITORY" --pattern 'json-atlas-intellij-*.zip' --dir plugin -- "$RELEASE_TAG"
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern 'intellij-*.zip' --pattern 'json-atlas-intellij-*.zip' --dir plugin -- "$RELEASE_TAG"
       - name: 上传插件到 Marketplace 稳定渠道
         env:
           JETBRAINS_MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
         run: |
           shopt -s nullglob
-          packages=(plugin/json-atlas-intellij-*.zip)
+          packages=(plugin/intellij-*.zip plugin/json-atlas-intellij-*.zip)
           if [[ ${#packages[@]} != 1 || ! -s "${packages[0]}" ]]; then
             echo '正式发布页应包含一个非空的 IntelliJ 插件 ZIP' >&2
             exit 1
           fi
           package=${packages[0]}
-          version=${package#plugin/json-atlas-intellij-}
+          version=${package##*/}
+          version=${version#json-atlas-}
+          version=${version#intellij-}
           version=${version%.zip}
           # 桌面应用更新可能继续使用已上架的插件版本。
           status=$(curl --silent --show-error --location --range 0-0 --output /dev/null --write-out '%{http_code}' --get \

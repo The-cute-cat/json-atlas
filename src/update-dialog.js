@@ -1,6 +1,6 @@
 import { msg, t } from './i18n.js';
 import manifest from '../package.json';
-import { desktop, linuxUpdateAsset, openReleasePage } from './desktop.js';
+import { desktop, linuxUpdateAssets, openReleasePage } from './desktop.js';
 import { checkLatestRelease } from './releases.js';
 
 const lastCheckKey = 'json-atlas-last-update-check';
@@ -21,8 +21,9 @@ function fetchUpdate() {
     requestInProgress = checkLatestRelease(manifest.version).then(async release => {
       if (!release) return null;
       const { version, assets } = release;
-      const asset = await linuxUpdateAsset(version).catch(() => null);
-      return { version, download: asset && assets.includes(asset) ? version : null };
+      const candidates = await linuxUpdateAssets(version).catch(() => []);
+      const asset = candidates.find(name => assets.includes(name));
+      return { version, download: asset ? {version, asset} : null };
     }).finally(() => { requestInProgress = null; });
   }
   return requestInProgress;

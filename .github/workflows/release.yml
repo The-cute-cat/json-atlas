@@ -23,10 +23,53 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check-release:
+    name: 检查发布状态
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: 检查标签是否已发布且不可变
+        shell: bash
+        run: |
+          tag=$(jq -rn --arg tag "$RELEASE_TAG" '$tag | @uri')
+          response="$RUNNER_TEMP/release-status.json"
+          status=$(curl --silent --show-error --max-time 30 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            --output "$response" --write-out '%{http_code}' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$tag")
+          case "$status" in
+            404) exit 0 ;;
+            200) ;;
+            *)
+              echo "::error::无法查询 $RELEASE_TAG 的发布状态（HTTP $status）。"
+              exit 1
+              ;;
+          esac
+
+          locked=$(jq -r '
+            if (.draft | type) == "boolean" and (.immutable | type) == "boolean"
+            then (.draft == false and .immutable == true)
+            else error("GitHub 未返回有效的 draft 和 immutable 字段")
+            end
+          ' "$response")
+          if [[ "$locked" == 'true' ]]; then
+            echo "::error::版本 $RELEASE_TAG 已发布并锁定附件。请使用新版本号和新标签发布。"
+            exit 1
+          fi
+
   plugins:
     name: 打包 ${{ matrix.name }} 插件
+    needs: check-release
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -87,6 +130,12 @@ jobs:
           npm run build:intellij-preview
           gradle -p extensions/intellij --no-daemon buildPlugin verifyPluginStructure
 
+      - name: 为插件安装包生成构建证明
+        if: steps.source.outputs.available == 'true'
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ matrix.artifact }}
+
       - uses: actions/upload-artifact@v4
         if: steps.source.outputs.available == 'true'
         with:
@@ -96,10 +145,15 @@ jobs:
 
   build:
     name: 构建 Windows 安装包
+    needs: check-release
     runs-on: windows-latest
     timeout-minutes: 45
+    outputs:
+      digests: ${{ steps.windows-assets.outputs.digests }}
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
@@ -145,57 +199,14 @@ jobs:
       # 未配置代码签名：Windows 用户首次运行可能出现 SmartScreen 提示。
       # 后续如需签名，在 tauri.conf.json 的 bundle.windows 下补 certificateThumbprint
       # 与 digestAlgorithm，并把证书导入到 CI 的 secrets 里。
-      - name: 构建并创建草稿 release
+      - name: 构建 Windows 安装包
         uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ env.RELEASE_TAG }}
-          releaseName: '${{ env.RELEASE_TAG }}'
-          releaseBody: |
-            ${{ steps.version.outputs.prerelease == 'true' && '此版本为预发布，提供中英文双语的 `*-setup.exe` 安装包。' || '请选择一个 Windows 安装包。`*-setup.exe` 支持中英文，`*_en-US.msi` 使用英文安装向导，`*_zh-CN.msi` 使用简体中文安装向导。' }}当前安装包未配置代码签名，安装前请核对下载来源。
-
-            免安装版 `*-portable.zip` 解压后直接运行 `json-atlas.exe`，无需安装，也不会注册文件关联、没有卸载入口，设置与阅读历史仍写入用户数据目录。
-
-            Windows 10/11 需要 WebView2 Runtime（通常已随系统预装）。
-
-            ${{ hashFiles('src-tauri/tauri.linux.conf.json') != '' && (steps.version.outputs.prerelease == 'true' && 'Linux x86_64 测试包：Ubuntu、Debian 和 Linux Mint 选 `.deb`，Fedora Workstation 选 `.rpm`，也可试用 `.AppImage`。' || 'Linux x86_64 正式支持：Ubuntu 24.04 / 26.04 LTS、Debian 12 / 13、Linux Mint 22.x 选 `.deb`，Fedora Workstation 44 / 45 选 `.rpm`。Arch Linux 和 openSUSE Tumbleweed 可试用 `.AppImage`。') || '' }}
-
-            ${{ hashFiles('extensions/vscode/package.json') != '' && 'VS Code 扩展：在「扩展 → … → 从 VSIX 安装」中选择随此版本提供的 `.vsix`。' || '' }}
-            ${{ hashFiles('extensions/intellij/build.gradle') != '' && 'IntelliJ Platform 插件：在「Settings → Plugins → ⚙ → Install Plugin from Disk」中选择 `json-atlas-intellij-*.zip`。' || '' }}
-
-            版本变化与使用限制：[更新记录](https://github.com/${{ github.repository }}/blob/${{ env.RELEASE_TAG }}/CHANGELOG.md)。
-          releaseDraft: true
-          prerelease: ${{ steps.version.outputs.prerelease == 'true' }}
           includeUpdaterJson: false
           # MSI 按三段数字比较版本。
           args: ${{ steps.version.outputs.prerelease == 'true' && '--bundles nsis -- --locked' || '-- --locked' }}
 
-      # 免安装版：release 里的裸 exe 自身已内嵌前端资源，可直接运行。
-      # 不注册文件关联、不带卸载器，WebView2 需系统自备。
-      - name: 检查 EXE 并打包免安装版
-        shell: pwsh
-        run: |
-          $installers = @(Get-ChildItem -LiteralPath src-tauri/target/release/bundle/nsis -Filter '*-setup.exe')
-          if ($installers.Count -ne 1 -or $installers[0].Length -eq 0) { throw '缺少 NSIS 安装包' }
-          $exe = 'src-tauri/target/release/json-atlas.exe'
-          if (-not (Test-Path -LiteralPath $exe)) { throw '没有生成免安装可执行文件' }
-          $zip = "JSON-Atlas-${env:RELEASE_TAG}-portable.zip"
-          Compress-Archive -LiteralPath $exe -DestinationPath $zip -Force
-          $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $zip).Path)
-          try {
-            if ($archive.Entries.Count -ne 1 -or $archive.Entries[0].FullName -ne 'json-atlas.exe' -or
-                $archive.Entries[0].Length -ne (Get-Item -LiteralPath $exe).Length) { throw '免安装 ZIP 内容不完整' }
-          } finally { $archive.Dispose() }
-          Write-Output "已生成 $zip（$((Get-Item -LiteralPath $zip).Length) 字节）"
-
-      - name: 上传免安装版
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload ${env:RELEASE_TAG} "JSON-Atlas-${env:RELEASE_TAG}-portable.zip" --clobber
-
-      - name: 校验中英文 MSI
+      - name: 校验 Windows 安装包
         if: steps.version.outputs.prerelease == 'false'
         shell: pwsh
         run: |
@@ -205,8 +216,103 @@ jobs:
             ./scripts/check-msi.ps1 -Path $packages[0].FullName
           }
 
+      - name: 整理 Windows 发布产物
+        id: windows-assets
+        shell: pwsh
+        env:
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          $bundle = 'src-tauri/target/release/bundle'
+          $installers = @(Get-ChildItem -LiteralPath "$bundle/nsis" -Filter '*-setup.exe')
+          if ($installers.Count -ne 1 -or $installers[0].Length -eq 0) { throw '缺少 NSIS 安装包' }
+
+          $version = $env:RELEASE_TAG.Substring(1)
+          # Older tags predate support for the new download names.
+          $platformNames = Test-Path -LiteralPath 'src-tauri/src/release_assets.rs'
+          $staging = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'json-atlas-release') -Force
+          $installerName = if ($platformNames) { "windows-x64-$version-setup.exe" } else { $installers[0].Name }
+          $installer = Join-Path $staging.FullName $installerName
+          Copy-Item -LiteralPath $installers[0].FullName -Destination $installer
+          $assets = @($installer)
+          if ($env:PRERELEASE -eq 'false') {
+            foreach ($language in @('en-US', 'zh-CN')) {
+              $package = Get-ChildItem -LiteralPath "$bundle/msi" -Filter "*_$language.msi"
+              $name = if ($platformNames) { "windows-x64-$version-$($language.ToLowerInvariant()).msi" } else { $package.Name }
+              $target = Join-Path $staging.FullName $name
+              Copy-Item -LiteralPath $package.FullName -Destination $target
+              $assets += $target
+            }
+          }
+
+          $exe = 'src-tauri/target/release/json-atlas.exe'
+          if (-not (Test-Path -LiteralPath $exe)) { throw '没有生成免安装可执行文件' }
+          $zipName = if ($platformNames) { "windows-x64-$version-portable.zip" } else { "JSON-Atlas-${env:RELEASE_TAG}-portable.zip" }
+          $zip = Join-Path $staging.FullName $zipName
+          Compress-Archive -LiteralPath $exe -DestinationPath $zip -Force
+          $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            if ($archive.Entries.Count -ne 1 -or $archive.Entries[0].FullName -ne 'json-atlas.exe' -or
+                $archive.Entries[0].Length -ne (Get-Item -LiteralPath $exe).Length) { throw '免安装 ZIP 内容不完整' }
+          } finally { $archive.Dispose() }
+          $assets += $zip
+          $digests = @($assets | Get-FileHash -Algorithm SHA256 | ForEach-Object { $_.Hash.ToLowerInvariant() })
+          $json = ConvertTo-Json -InputObject $digests -Compress
+          "digests=$json" >> $env:GITHUB_OUTPUT
+
+      - name: 为 Windows 安装包和免安装版生成构建证明
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ runner.temp }}/json-atlas-release/*
+
+      - name: 上传 Windows 产物到发布草稿
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          RELEASE_BODY: |
+            ${{ steps.version.outputs.prerelease == 'true' && '此版本为预发布，提供中英文双语的 `*-setup.exe` 安装包。' || '请选择一个 Windows 安装包。`*-setup.exe` 支持中英文，英文 MSI 使用英文安装向导，简体中文 MSI 使用简体中文安装向导。' }}
+
+            免安装版 `*-portable.zip` 解压后直接运行 `json-atlas.exe`，无需安装，也不会注册文件关联、没有卸载入口，设置与阅读历史仍写入用户数据目录。
+
+            Windows 10/11 需要 WebView2 Runtime（通常已随系统预装）。
+
+            ${{ hashFiles('src-tauri/tauri.linux.conf.json') != '' && (steps.version.outputs.prerelease == 'true' && 'Linux x86_64 测试包：Ubuntu、Debian 和 Linux Mint 选 `.deb`，Fedora Workstation 选 `.rpm`，也可试用 `.AppImage`。' || 'Linux x86_64 正式支持：Ubuntu 24.04 / 26.04 LTS、Debian 12 / 13、Linux Mint 22.x 选 `.deb`，Fedora Workstation 44 / 45 选 `.rpm`。Arch Linux 和 openSUSE Tumbleweed 可试用 `.AppImage`。') || '' }}
+
+            ${{ hashFiles('extensions/vscode/package.json') != '' && 'VS Code 扩展：在「扩展 → … → 从 VSIX 安装」中选择随此版本提供的 `.vsix`。' || '' }}
+            ${{ hashFiles('extensions/intellij/build.gradle') != '' && 'IntelliJ Platform 插件：在「Settings → Plugins → ⚙ → Install Plugin from Disk」中选择插件 ZIP。' || '' }}
+
+            ### 验证发布附件
+
+            Windows 安装包和免安装版程序未配置 Windows 代码签名，运行时可能出现 SmartScreen 或「未知发布者」提示。Windows、Linux 和 IDE 插件的发布附件带有 GitHub Actions 构建证明，可用 GitHub CLI 验证下载文件是否与本仓库工作流产物一致。将命令中的「下载的文件」换成原始附件路径，ZIP 请在解压前验证。
+
+            ```sh
+            gh attestation verify "下载的文件" --repo ${{ github.repository }}
+            ```
+
+            版本变化与使用限制：[更新记录](https://github.com/${{ github.repository }}/blob/${{ env.RELEASE_TAG }}/CHANGELOG.md)。
+        run: |
+          $staging = Join-Path $env:RUNNER_TEMP 'json-atlas-release'
+          $assets = @(Get-ChildItem -LiteralPath $staging -File | Select-Object -ExpandProperty FullName)
+          $PSNativeCommandUseErrorActionPreference = $false
+          gh release view $env:RELEASE_TAG --json id 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            $notes = Join-Path $env:RUNNER_TEMP 'json-atlas-release-notes.md'
+            Set-Content -LiteralPath $notes -Value $env:RELEASE_BODY -Encoding utf8
+            $flags = @('--draft', '--verify-tag', '--title', $env:RELEASE_TAG, '--notes-file', $notes)
+            if ($env:PRERELEASE -eq 'true') { $flags += '--prerelease' }
+            gh release create $env:RELEASE_TAG @flags
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          gh release upload $env:RELEASE_TAG @assets --clobber
+          exit $LASTEXITCODE
+
   linux:
     name: 构建 Linux 安装包
+    needs: check-release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/linux.yml
     with:
       tag: ${{ inputs.tag || github.ref_name }}
@@ -216,6 +322,8 @@ jobs:
     needs: [build, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      digests: ${{ steps.upload.outputs.digests }}
     permissions:
       contents: write
     env:
@@ -231,16 +339,38 @@ jobs:
           name: JSON-Atlas-Linux-x86_64
           path: linux-packages
       - name: 上传 Linux 安装包
+        id: upload
         if: hashFiles('src-tauri/tauri.linux.conf.json') != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$RELEASE_TAG" linux-packages/*.deb linux-packages/*.rpm linux-packages/*.AppImage --clobber
+        run: |
+          shopt -s nullglob
+          packages=()
+          for extension in deb rpm AppImage; do
+            candidates=(linux-packages/*."$extension")
+            if [[ ${#candidates[@]} != 1 || ! -s "${candidates[0]}" ]]; then
+              echo "缺少唯一的 Linux $extension 安装包" >&2
+              exit 1
+            fi
+            package=${candidates[0]}
+            if [[ -f src-tauri/src/release_assets.rs ]]; then
+              name="linux-packages/linux-x64-${RELEASE_TAG#v}.$extension"
+              mv -- "$package" "$name"
+              package=$name
+            fi
+            packages+=("$package")
+          done
+          digests=$(sha256sum -- "${packages[@]}" | jq -Rnc '[inputs | split(" ")[0]]')
+          gh release upload "$RELEASE_TAG" "${packages[@]}" --clobber
+          echo "digests=$digests" >> "$GITHUB_OUTPUT"
 
   attach-plugins:
     name: 将 IDE 插件附加到发布草稿
     needs: [plugins, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      digests: ${{ steps.upload.outputs.digests }}
     permissions:
       contents: write
     env:
@@ -261,6 +391,7 @@ jobs:
           name: release-plugin-intellij
           path: release-plugins/intellij
       - name: 核对并上传插件
+        id: upload
         if: hashFiles('extensions/vscode/package.json', 'extensions/intellij/build.gradle') != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -273,7 +404,13 @@ jobs:
               echo '缺少唯一的 VS Code 扩展安装包' >&2
               exit 1
             fi
-            packages+=("${vscode[0]}")
+            package=${vscode[0]}
+            if [[ -f src-tauri/src/release_assets.rs ]]; then
+              name="release-plugins/vscode/vscode-${package##*/json-atlas-local-}"
+              mv -- "$package" "$name"
+              package=$name
+            fi
+            packages+=("$package")
           fi
           if [[ -f extensions/intellij/build.gradle ]]; then
             intellij=(release-plugins/intellij/json-atlas-intellij-*.zip)
@@ -281,6 +418,74 @@ jobs:
               echo '缺少唯一的 IntelliJ Platform 插件安装包' >&2
               exit 1
             fi
-            packages+=("${intellij[0]}")
+            package=${intellij[0]}
+            if [[ -f src-tauri/src/release_assets.rs ]]; then
+              name="release-plugins/intellij/intellij-${package##*/json-atlas-intellij-}"
+              mv -- "$package" "$name"
+              package=$name
+            fi
+            packages+=("$package")
           fi
+          digests=$(sha256sum -- "${packages[@]}" | jq -Rnc '[inputs | split(" ")[0]]')
           gh release upload "$RELEASE_TAG" "${packages[@]}" --clobber
+          echo "digests=$digests" >> "$GITHUB_OUTPUT"
+
+  verify-draft:
+    name: 验证草稿附件构建证明
+    needs: [build, attach-linux, attach-plugins]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # GitHub requires push access to look up an unpublished draft.
+      contents: write
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      WINDOWS_DIGESTS: ${{ needs.build.outputs.digests }}
+      LINUX_DIGESTS: ${{ needs.attach-linux.outputs.digests || '[]' }}
+      PLUGIN_DIGESTS: ${{ needs.attach-plugins.outputs.digests || '[]' }}
+    steps:
+      - name: 下载草稿附件并核对摘要和签发工作流
+        shell: bash
+        run: |
+          is_draft=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
+          if [[ "$is_draft" != 'true' ]]; then
+            echo '::error::此版本必须保留为草稿，直到附件验证通过。'
+            exit 1
+          fi
+          if [[ -z "$WINDOWS_DIGESTS" ]]; then
+            echo '::error::缺少 Windows 构建产物的摘要。'
+            exit 1
+          fi
+          expected=$(printf '%s\n' "$WINDOWS_DIGESTS" "$LINUX_DIGESTS" "$PLUGIN_DIGESTS" | jq -cs 'add | sort')
+          downloads="$RUNNER_TEMP/draft-assets"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern '*' --dir "$downloads"
+          shopt -s nullglob
+          assets=("$downloads"/*)
+          if [[ ${#assets[@]} -eq 0 ]]; then
+            echo '::error::发布草稿没有可验证的附件。'
+            exit 1
+          fi
+          actual=$(sha256sum -- "${assets[@]}" | jq -Rnc '[inputs | split(" ")[0]] | sort')
+          if [[ "$actual" != "$expected" ]]; then
+            echo '::error::草稿附件与这次构建的产物不一致。请检查是否有遗漏、额外附件或文件被替换。'
+            exit 1
+          fi
+
+          run_uri="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/"
+          for asset in "${assets[@]}"; do
+            case "$asset" in
+              *.deb|*.rpm|*.AppImage) workflow=linux.yml ;;
+              *) workflow=release.yml ;;
+            esac
+            if ! gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/$workflow" \
+              --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --format json |
+              jq -e --arg run "$run_uri" \
+                'any(.[]; (.verificationResult.signature.certificate.runInvocationURI // "") | startswith($run))' >/dev/null; then
+              echo "::error::附件 ${asset##*/} 缺少本次工作流签发的有效构建证明。"
+              exit 1
+            fi
+          done
+          printf '已验证 %s 的 %s 个草稿附件，可以人工公开发布。\n' "$RELEASE_TAG" "${#assets[@]}" >> "$GITHUB_STEP_SUMMARY"

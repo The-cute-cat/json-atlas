@@ -69,6 +69,18 @@ On Linux, install the DEB with `sudo apt install ./package.deb` or the RPM with 
 
 When a stable update includes a matching Linux package, **Download update** opens the installer download in your browser. Install the downloaded DEB or RPM over your current version, or replace your AppImage. The package manager or AppImage replacement completes the upgrade.
 
+### Verify release downloads
+
+Windows installers and the portable executable distributed through GitHub Releases do not carry Windows code signatures. Windows may show a SmartScreen warning or report an unknown publisher.
+
+For releases that include GitHub Actions build attestations, the release workflow verifies the Windows and Linux packages and the VS Code and IntelliJ Platform plugin files before publication. You can independently verify that your downloaded file matches the bytes produced by this repository's build workflow. Run the following with [GitHub CLI](https://cli.github.com/), replacing `downloaded-file` with the path to the original release attachment. For ZIP files, verify the archive before extracting it.
+
+```sh
+gh attestation verify "downloaded-file" --repo The-cute-cat/json-atlas
+```
+
+The attestation verifies build provenance and file integrity. Windows uses its own code-signing checks and can still show a warning after verification succeeds. [GitHub's guide to build attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
+
 To remove index caches before uninstalling on Linux, close JSON Atlas and run `json-atlas --clean-index-cache` as your desktop user without sudo. For AppImage, run `./YourFile.AppImage --clean-index-cache` before deleting it. This clears managed indexes in both the default and any configured custom cache directory and preserves your documents and settings. Then remove the package with `sudo apt remove json-atlas` or `sudo dnf remove json-atlas`.
 
 ## Quick start

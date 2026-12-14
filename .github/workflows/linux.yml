@@ -16,6 +16,10 @@ jobs:
     name: 构建 Linux x86_64 安装包
     runs-on: ubuntu-22.04
     timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     outputs:
       smoke: ${{ steps.source.outputs.smoke }}
     env:
@@ -101,7 +105,7 @@ jobs:
           test -s "${rpm[0]}"
           test -s "${appimage[0]}"
           if [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            # These names are used by the in-app update download.
+            # Tauri's original names also cover historical in-app downloads.
             version=${RELEASE_TAG#v}
             test "${deb[0]##*/}" = "json-atlas_${version}_amd64.deb"
             test "${rpm[0]##*/}" = "json-atlas-${version}-1.x86_64.rpm"
@@ -143,6 +147,12 @@ jobs:
           "${appimage[0]}" --appimage-offset
           mkdir linux-packages
           cp "${deb[0]}" "${rpm[0]}" "${appimage[0]}" linux-packages/
+
+      - name: 为 Linux 安装包生成构建证明
+        if: steps.source.outputs.available == 'true' && inputs.tag != ''
+        uses: actions/attest@v4
+        with:
+          subject-path: linux-packages/*
 
       - uses: actions/upload-artifact@v4
         if: steps.source.outputs.available == 'true'

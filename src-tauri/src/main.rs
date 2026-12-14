@@ -6,6 +6,8 @@ mod indexed;
 mod installer_cleanup;
 mod menu_theme;
 mod native_error;
+#[cfg(any(target_os = "linux", test))]
+mod release_assets;
 mod resource_usage;
 mod window;
 
@@ -446,42 +448,40 @@ fn set_document_title(window: tauri::WebviewWindow, name: Option<String>) -> Res
 }
 
 #[tauri::command]
-fn linux_update_asset(version: &str) -> Option<String> {
+fn linux_update_assets(version: &str) -> Vec<String> {
     #[cfg(target_os = "linux")]
     {
         use tauri::utils::{config::BundleType, platform::bundle_type};
-        let segments: Vec<_> = version.split('.').collect();
-        if std::env::consts::ARCH == "x86_64"
-            && segments.len() == 3
-            && segments
-                .iter()
-                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
-        {
-            return match bundle_type() {
-                Some(BundleType::Deb) => Some(format!("json-atlas_{version}_amd64.deb")),
-                Some(BundleType::Rpm) => Some(format!("json-atlas-{version}-1.x86_64.rpm")),
-                Some(BundleType::AppImage) => Some(format!("json-atlas_{version}_amd64.AppImage")),
-                _ => None,
+        if std::env::consts::ARCH == "x86_64" {
+            let extension = match bundle_type() {
+                Some(BundleType::Deb) => "deb",
+                Some(BundleType::Rpm) => "rpm",
+                Some(BundleType::AppImage) => "AppImage",
+                _ => return Vec::new(),
             };
+            return release_assets::linux_asset_names(version, extension);
         }
     }
     #[cfg(not(target_os = "linux"))]
     let _ = version;
-    None
+    Vec::new()
 }
 
 #[tauri::command]
-fn open_release_page(version: Option<String>) -> Result<(), NativeError> {
+fn open_release_page(version: Option<String>, asset: Option<String>) -> Result<(), NativeError> {
     const URL: &str = "https://github.com/The-cute-cat/json-atlas/releases/latest";
-    let url = match version {
-        None => URL.into(),
-        Some(version) => {
-            let asset = linux_update_asset(&version).ok_or_else(|| {
-                NativeError::localized("Invalid update package", "更新软件包无效")
-            })?;
+    let url = match (version, asset) {
+        (None, None) => URL.into(),
+        (Some(version), Some(asset)) if linux_update_assets(&version).contains(&asset) => {
             format!(
                 "https://github.com/The-cute-cat/json-atlas/releases/download/v{version}/{asset}"
             )
+        }
+        _ => {
+            return Err(NativeError::localized(
+                "Invalid update package",
+                "更新软件包无效",
+            ))
         }
     };
     #[cfg(windows)]
@@ -594,7 +594,7 @@ fn main() {
             menu_theme::sync_menu_theme,
             set_document_title,
             restart_application,
-            linux_update_asset,
+            linux_update_assets,
             open_release_page
         ])
         .build(tauri::generate_context!())

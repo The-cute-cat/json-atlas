@@ -71,6 +71,18 @@
 
 Arch Linux 和 openSUSE Tumbleweed 可试用 AppImage。在终端用 `chmod +x './文件名.AppImage'` 后直接运行。若系统缺少 FUSE 2，可以用 `./文件名.AppImage --appimage-extract-and-run` 启动。带预发布标签的 Linux 下载包用于试用。参见[构建与验收说明](../CONTRIBUTING.md#linux-x86_64-构建与验收)。
 
+### 验证发布附件
+
+GitHub Releases 提供的 Windows 安装包和免安装版程序未配置 Windows 代码签名。运行时，Windows 可能显示 SmartScreen 提示或「未知发布者」。
+
+对于带有 GitHub Actions 构建证明的版本，发布工作流会在公开前验证 Windows、Linux 和 VS Code、IntelliJ Platform 插件的附件。下载后，你也可以确认文件与本仓库工作流构建的产物一致。使用 [GitHub CLI](https://cli.github.com/) 执行下面的命令，将「下载的文件」换成原始附件的路径。ZIP 文件请在解压前验证。
+
+```sh
+gh attestation verify "下载的文件" --repo The-cute-cat/json-atlas
+```
+
+构建证明用于验证产物来源和文件完整性。Windows 独立检查代码签名，构建证明通过后仍可能显示提示。[GitHub 构建证明说明](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
+
 ## 快速上手
 
 1. 拖入文件、使用“文件 → 打开文件…”（Ctrl+O），或双击已关联的 JSON / JSONL 文件。
