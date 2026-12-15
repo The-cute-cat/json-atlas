@@ -44,8 +44,8 @@ export class NodeBudget {
     return { top: rect.top, bottom: node.classList.contains('branch') ? Math.min(rect.bottom, rect.top + 80 * scale) : rect.bottom, left: rect.left, right: rect.right };
   }
   notify() { this.warned = true; this.warningCount = this.count(); return true; }
-  update(count = this.count()) {
-    if (count < Math.min(this.limit, this.warningCount)) this.warned = false;
+  update(count) {
+    if (this.warned && (count ?? this.count()) < Math.min(this.limit, this.warningCount)) this.warned = false;
     return this.warned;
   }
   reset() { this.observer?.disconnect(); this.warned = false; this.read = new WeakSet(); this.watched = new WeakSet(); this.visible.clear(); }

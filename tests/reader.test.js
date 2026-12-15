@@ -148,7 +148,7 @@ function reader(storage = new Map(), native = {}) {
     pagingPageSize:PAGE_SIZE, pagingMaxChildren:MAX_RENDERED_CHILDREN,
     valueAt, replaceValue, editObjectTopic, parseEdit, serializeDocument, ideModel, renderIde, normalizeViewMode, parseIdeText, formatIdeText, ideTextLines, ideProjection, ideRawOffset, ideProjectedEdit, normalizeTheme, watchTheme,
     encodePath: encodeDataPath, normalizePath: normalizeDataPath, isHiddenDataPath, compileSearch,
-    console, Blob, File, manifest, isMacPlatform, shortcutLabel, shortcutAction, shortcutAlternativeLabel, installTooltips, generateModel, highlightModelCode, ...native
+    console, performance, Blob, File, manifest, isMacPlatform, shortcutLabel, shortcutAction, shortcutAlternativeLabel, installTooltips, generateModel, highlightModelCode, ...native
   };
   const paging = `const {pagedChildren, discardPagedTree} = ((PAGE_SIZE, MAX_RENDERED_CHILDREN) => {
     ${pagingSource}
@@ -1454,6 +1454,24 @@ test('bulk expansion starts by the viewport and respects the mounted node budget
   assert.equal(elements.get('nodeBudgetNotice').hidden, false);
 });
 
+test('bulk expansion of an in-memory tree pauses during a drag and resumes on release', async () => {
+  const {api,elements} = reader();
+  const doc = api.buildDoc('[[1,2],[3,4]]', 'drag-expansion.json', 13);
+  api.add(doc);
+  api.activateDoc(doc.id);
+  const tree = elements.get('tree');
+  tree.querySelector = selector => tree.querySelectorAll(selector)[0] ?? null;
+  await api.expandOne(tree.firstElementChild);
+  const view = elements.get('viewport');
+  view.listeners.get('pointerdown')({target:{closest:()=>null},pointerId:1,clientX:0,clientY:0});
+  const expanding = api.expandAll();
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(tree.querySelectorAll('.tree-node').length, 3);
+  view.listeners.get('pointerup')();
+  await expanding;
+  assert.equal(tree.querySelectorAll('.tree-node').length, 7);
+});
+
 test('bulk expansion keeps an already-open reading node fixed when earlier branches grow', async () => {
   const observers = [];
   const {api,elements,flush} = reader(new Map(), {IntersectionObserver:class {
@@ -1965,6 +1983,7 @@ test('a skipped or unmeasurable canvas still offers to bring content into view',
 });
 
 test('temporarily hiding an indexed array row keeps its page and other rows visible and searchable', async () => {
+  const observed = [];
   const rows = Array.from({length:510}, (_, index) => ({value:index >= 500 ? 'needle' : index}));
   const memory = new MemoryDataSource(rows);
   const info = {root:memory.getRoot(), kind:'json', records:0, badCount:0, commentCount:0};
@@ -1973,6 +1992,9 @@ test('temporarily hiding an indexed array row keeps its page and other rows visi
     if(op === 'verify') return true;
   }, 'hidden-array-test', info);
   const {api, elements, flush} = reader(new Map(), {
+    NodeBudget: class extends NodeBudget {
+      observe(nodes) { observed.push(...nodes); }
+    },
     statNativeFile:async path => ({path, name:'paged.json', size:70 * 1024 ** 2}),
     openIndexedFile:async () => indexed
   });
@@ -1980,6 +2002,7 @@ test('temporarily hiding an indexed array row keeps its page and other rows visi
   await flush();
   const tree = elements.get('tree');
   await api.expandOne(tree.firstElementChild, undefined, 500);
+  assert.deepEqual(observed, tree.querySelectorAll('.tree-node'));
   const row = index => tree.querySelectorAll('.tree-node').find(node => node.dataset.path === `$[${index}]`);
   const target = row(501);
   assert.ok(target);
@@ -2921,6 +2944,25 @@ test('editing updates search source, undo restores the original and shortcuts st
   assert.equal(elements.get('toast').textContent,'已返回阅读模式');
 });
 
+
+test('IDE scope guide ends at the opening bracket and skips zero-width caps', () => {
+  const {api,elements} = reader();
+  api.configure({viewMode:'ide'});
+  const text = '{\n  "engines": {\n    "node": ">=26"\n  }\n}';
+  const doc = api.buildDoc(text,'package.json',text.length);
+  api.add(doc); api.activateDoc(doc.id);
+  const input = elements.get('ideInput');
+  const lines = elements.get('ideLines');
+  input.setSelectionRange(text.indexOf('"node"'),text.indexOf('"node"'));
+  input.listeners.get('select')();
+  const cap = lines.querySelectorAll('.ide-scope-cap')[0];
+  assert.equal(cap.parentElement,lines.children[1].children[1]);
+  assert.equal(cap.style['--scope-indent'],'2');
+  assert.equal(cap.style['--scope-width'],'11');
+  input.setSelectionRange(0,0);
+  input.listeners.get('select')();
+  assert.equal(lines.querySelectorAll('.ide-scope-cap').length,0);
+});
 
 test('IDE settings, search, manual switching and edits share the active revision', async () => {
   const {api,elements,keyListeners}=reader();

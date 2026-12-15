@@ -51,12 +51,32 @@ test('returning to a mounted page clears a failed navigation diagnostic', async 
   assert.equal(items()[0], first);
   assert.equal(container.children.at(-1).children[1].textContent, '1–100 / 201');
 });
-function mount(source, firstArrayOnly = false) {
+function mount(source, firstArrayOnly = false, callbacks = {}) {
   const node = new Element(), container = new Element();
   node.appendChild(container);
-  pagedChildren(node, container, source, [], item => Object.assign(new Element(), { item }), () => {}, firstArrayOnly);
+  pagedChildren(node, container, source, [], item => Object.assign(new Element(), { item }), callbacks.changed ?? (() => {}), firstArrayOnly, callbacks);
   return { node, container, items: () => container.children.filter(child => child.item).map(child => child.item) };
 }
+
+test('mount callbacks see new page items even when the view update is deferred', async () => {
+  const source = Object.assign(new MemoryDataSource(Array.from({length: 101}, (_, i) => i)), {paged: true});
+  let changed = 0;
+  const pages = [];
+  const {node, container} = mount(source, false, {
+    onMount(children) {
+      assert(children.every(child => child.parentElement === container));
+      pages.push(Array.from(children, child => child.item.value));
+    },
+    changed: () => { changed++; }
+  });
+  await node._ensureChildren(undefined, 0, true);
+  await node._ensureChildren(undefined, 0, true);
+  assert.equal(changed, 0);
+  assert.deepEqual(pages, [Array.from({length: 100}, (_, i) => i)]);
+  await node._ensureChildren(undefined, 100);
+  assert.equal(changed, 1);
+  assert.deepEqual(pages[1], [100]);
+});
 
 test('object and array navigation loads pages by offset, including the final page', async () => {
   for (const value of [Array.from({ length: 201 }, (_, i) => i), Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`key${i}`, i]))]) {

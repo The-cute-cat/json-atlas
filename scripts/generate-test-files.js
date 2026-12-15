@@ -176,7 +176,13 @@ const specs = {
     run: () => write('29-duplicate-keys-small.json', [duplicateSmallJson()])
   },
   '30-empty.json': { note: '0 字节 .json，与 21 的 .jsonl 走不同分支', run: () => write('30-empty.json', []) },
-  '31-scalar-root.json': { note: '根值是字符串标量，既不是数组也不是对象', run: () => write('31-scalar-root.json', ['"just a string"\n']) }
+  '31-scalar-root.json': { note: '根值是字符串标量，既不是数组也不是对象', run: () => write('31-scalar-root.json', ['"just a string"\n']) },
+
+  // 32：内存模式 + 恰好 5000 节点预算的复杂度样本。
+  '32-complex-5000.json': {
+    note: '内存模式（< 64 MiB，无索引）下展开全部恰好吃满 5000 节点上限：256 层深链、700 宽对象、900 宽数组、不规则记录、JSON 字符串、特殊键名、极端数字同树',
+    run: () => write('32-complex-5000.json', [complexLimitJson()])
+  }
 };
 
 // --- 各类文档生成器 ---------------------------------------------------------
@@ -399,6 +405,346 @@ const mixedRowsJsonl = () => [
 // 与 12 同一个问题，但小到内存模式：JSON.parse 只保留最后一个，
 // 保存回写后中间的 1、2 会消失——这是已知行为，需要有人认领过。
 const duplicateSmallJson = () => '{"dup":1,"dup":2,"dup":3,"nested":{"x":1,"x":2},"keep":"ok"}\n';
+
+// --- 32：极限复杂度样本（恰好 5000 节点）------------------------------------
+// 树节点数 = 1（根）+ 每个对象成员 / 数组元素各 1 个。展开「全部」时内存源
+// 一次挂载整页（paged=false，子节点数 ≤ 3000 不分页），因此只要全树恰为
+// 5000 个节点，无论按什么顺序展开都会恰好停在 5000 并触发上限提示。
+// 生成规则固定，重复运行得到同一棵树。
+
+const COMPLEX_NODE_TARGET = 5000;
+
+function complexRng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function countTreeNodes(value) {
+  let n = 1;
+  const stack = [value];
+  while (stack.length) {
+    const v = stack.pop();
+    if (v === null || typeof v !== 'object') continue;
+    const children = Array.isArray(v) ? v : Object.values(v);
+    n += children.length;
+    for (const child of children) if (child !== null && typeof child === 'object') stack.push(child);
+  }
+  return n;
+}
+
+const COMPLEX_NUMBERS = [
+  0, 1, -1, 42, 3.141592653589793, -2.5, 0.001, 1e-7, 1e21, 1e23, 1e308, 5e-324,
+  9007199254740991, 9007199254740993, 18446744073709551615, 1234567890123456789,
+  0.1, 0.2, 0.30000000000000004, 6.02214076e23, 1.602176634e-19, 100000, -9007199254740993,
+  1.7976931348623157e308, 2.2250738585072014e-308, 0.3333333333333333
+];
+
+const COMPLEX_SHORT_STRINGS = [
+  'ok', 'active', 'pending', '已完成', '值', 'alpha beta', 'a b c', 'x', '—', 'N/A',
+  '用户 1001', 'a'.repeat(24), 'true-ish', 'null', '123', 'status:ready'
+];
+
+const COMPLEX_RECORD_KEYS = [
+  'id', 'name', 'title', 'status', 'active', 'score', 'tags', 'owner', 'email', 'createdAt',
+  'updatedAt', 'meta', 'payload', 'config', 'items', 'events', 'metrics', 'flags', 'nested',
+  'notes', 'labels', 'children', 'parent', 'ref', 'type', 'kind', 'version', 'source', 'target',
+  'path', 'value', 'data', 'options', 'rules', 'steps', 'result', 'errors', 'warnings',
+  'location', 'geo', 'dimensions', 'attributes', 'settings', 'locale', 'timezone', 'quantity',
+  'price', 'total', 'count', 'ratio', 'weight', 'priority', 'description', 'comment', 'extra'
+];
+
+function complexLeaf(rng, counter) {
+  const roll = rng();
+  const i = counter.n++;
+  if (roll < 0.18) return COMPLEX_NUMBERS[(i * 7) % COMPLEX_NUMBERS.length];
+  if (roll < 0.40) return COMPLEX_SHORT_STRINGS[i % COMPLEX_SHORT_STRINGS.length] + (i % 9 === 0 ? '' : ` #${i}`);
+  if (roll < 0.45) return `第一行 第${i}条\n第二行\t制表符\r\n第三行结束`;
+  if (roll < 0.50) return `中文·日本語·한국어·😀🚀🌏 e\u0301 ${i}`;
+  if (roll < 0.55) {
+    const variant = i % 4;
+    if (variant === 0) return JSON.stringify({ id: i, tags: ['a', 'b'], ok: i % 2 === 0 });
+    if (variant === 1) return JSON.stringify([i, 'two', null, { k: 'v', n: [1, 2, 3] }]);
+    if (variant === 2) return `  ${JSON.stringify({ padded: true, 中文: '值' })}  `;
+    return JSON.stringify({ inner: JSON.stringify({ x: i, deep: [true, false, null] }) });
+  }
+  if (roll < 0.565) return `长文本 L${i} ` + 'segment-'.repeat(60 + (i % 40));
+  if (roll < 0.645) return i % 2 === 0;
+  if (roll < 0.715) return null;
+  if (roll < 0.78) return {};
+  if (roll < 0.845) return [];
+  const odd = [
+    '{not json ' + i + '}', '[1,2,', '"quoted"', 'back\\slash and /slash',
+    `<tag attr="v">${i}</tag>`, `http://example.test/p?q=${i}&r=中文#f`,
+    '\\u4e2d\\u6587', '  前后空格  ', `emoji😀${i}`, 'tab\there', 'line\nfeed', '١٢٣'
+  ];
+  return odd[i % odd.length];
+}
+
+function complexChildBudget(rng, rem, depth) {
+  if (rem <= 1) return 1;
+  const roll = rng();
+  let want;
+  if (roll < 0.48) want = 1;
+  else if (roll < 0.70) want = 2 + Math.floor(rng() * 4);
+  else if (roll < 0.86) want = 6 + Math.floor(rng() * 15);
+  else if (roll < 0.96) want = 21 + Math.floor(rng() * 40);
+  else want = 61 + Math.floor(rng() * 100);
+  if (depth >= 9) want = 1 + Math.floor(rng() * 3);
+  return Math.max(1, Math.min(want, rem));
+}
+
+// budget 是「该值作为子节点贡献的节点数」（含自身）。返回值 cost 恒等于 budget。
+function complexValue(rng, budget, depth, counter, forceKind) {
+  if (budget <= 1) return complexLeaf(rng, counter);
+  if (depth >= 17) {
+    const leaves = Array.from({ length: budget - 1 }, () => complexLeaf(rng, counter));
+    if (forceKind === 'object' || (forceKind === null && rng() < 0.5)) {
+      const obj = {};
+      leaves.forEach((v, k) => { obj['leaf_' + k] = v; });
+      return obj;
+    }
+    return leaves;
+  }
+  const kind = forceKind || (rng() < 0.38 ? 'array' : 'object');
+  if (kind === 'array') {
+    const arr = [];
+    let rem = budget - 1;
+    while (rem > 0) {
+      const cb = complexChildBudget(rng, rem, depth);
+      arr.push(complexValue(rng, cb, depth + 1, counter));
+      rem -= cb;
+    }
+    return arr;
+  }
+  const obj = {};
+  const used = new Set();
+  let rem = budget - 1, idx = 0;
+  while (rem > 0) {
+    const cb = complexChildBudget(rng, rem, depth);
+    let key = COMPLEX_RECORD_KEYS[(Math.floor(rng() * COMPLEX_RECORD_KEYS.length) + idx) % COMPLEX_RECORD_KEYS.length];
+    while (used.has(key)) key += '_' + (++idx);
+    used.add(key);
+    Object.defineProperty(obj, key, {
+      value: complexValue(rng, cb, depth + 1, counter),
+      enumerable: true, writable: true, configurable: true
+    });
+    rem -= cb;
+    idx++;
+  }
+  return obj;
+}
+
+function complexDeepChain(depth) {
+  // 偶数层 object、奇数层 array，单链到底；最深处一个叶子。
+  let value = 'deepest leaf at depth ' + depth + ' · 中文 · 😀';
+  for (let d = depth - 1; d >= 0; d--) {
+    if (d % 2 === 0) value = { [`lvl_${String(d).padStart(3, '0')}`]: value };
+    else value = [value];
+  }
+  return value;
+}
+
+function complexKeyName(i) {
+  switch (i % 18) {
+    case 0: return `field_${i}`;
+    case 1: return `kebab-case-${i}`;
+    case 2: return `dot.separated.key.${i}`;
+    case 3: return `with space ${i}`;
+    case 4: return `中文键_${i}`;
+    case 5: return `emoji_😀_${i}`;
+    case 6: return `quote"key_${i}`;
+    case 7: return `back\\slash_${i}`;
+    case 8: return `line\nbreak_${i}`;
+    case 9: return `tab\tkey_${i}`;
+    case 10: return `[bracket]_${i}`;
+    case 11: return `UPPER_CASE_${i}`;
+    case 12: return `camelCase${i}`;
+    case 13: return `PascalCase${i}`;
+    case 14: return `key with  double  space ${i}`;
+    case 15: return `$dollar_${i}`;
+    case 16: return `_leading_underscore_${i}`;
+    default: return `${i}_numeric_like`;
+  }
+}
+
+function complexWideObject(rng, budget, counter) {
+  const obj = {};
+  const used = new Set();
+  let rem = budget - 1, i = 0;
+  while (rem > 0) {
+    let cb = 1;
+    if (rem >= 12 && i % 19 === 18) cb = 2 + (i % 3);
+    if (cb > rem) cb = rem;
+    let key = complexKeyName(i);
+    while (used.has(key)) key += '_' + (++i);
+    used.add(key);
+    obj[key] = cb === 1 ? complexLeaf(rng, counter) : complexValue(rng, cb, 4, counter);
+    rem -= cb;
+    i++;
+  }
+  return obj;
+}
+
+function complexWideArray(rng, budget, counter) {
+  const arr = [];
+  let rem = budget - 1, i = 0;
+  while (rem > 0) {
+    let cb = 1;
+    if (rem >= 10 && i % 17 === 16) cb = 2 + (i % 3);
+    if (cb > rem) cb = rem;
+    arr.push(cb === 1 ? complexLeaf(rng, counter) : complexValue(rng, cb, 3, counter));
+    rem -= cb;
+    i++;
+  }
+  return arr;
+}
+
+function complexMatrix(budget) {
+  const rows = 24;
+  const cellBudget = budget - 1 - rows;
+  const lens = [];
+  let usedCells = 0;
+  for (let r = 0; r < rows - 1; r++) {
+    const len = 4 + (r * 5) % 13;
+    lens.push(len);
+    usedCells += len;
+  }
+  lens.push(cellBudget - usedCells);
+  if (lens[lens.length - 1] < 1) throw new Error('矩阵预算不足');
+  return lens.map((len, r) => Array.from({ length: len }, (_, c) => r * 1000 + c));
+}
+
+function complexJsonStringsSection() {
+  return {
+    object: JSON.stringify({ a: 1, b: [true, null], c: { deep: 'x' } }),
+    array: JSON.stringify([1, 2, 3, { k: 'v' }]),
+    padded: '  { "trimmed": true }  ',
+    unicode: JSON.stringify({ 中文: '值', emoji: '😀' }),
+    nested_string: JSON.stringify({ inner: JSON.stringify({ x: 1, list: [1, 2] }) }),
+    empty_object: '{}',
+    empty_array: '[]',
+    long_object: JSON.stringify(Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`k${i}`, i]))),
+    control_not_json: '{not json}',
+    control_broken: '[1,2,',
+    control_primitive: '123',
+    control_semicolon: '{1;2}',
+    control_braces: 'prefix {x} suffix',
+    control_quote_only: '"{"',
+    control_string_scalar: '"abc"',
+    control_whitespace: '   '
+  };
+}
+
+function complexSpecialKeysSection() {
+  const pairs = [
+    ['', 'empty key'],
+    [' ', 'single space'],
+    ['  double  space  ', 'double space'],
+    ['\t', 'tab'],
+    ['\n', 'newline'],
+    ['\r\n', 'crlf'],
+    ['a.b', 1],
+    ['a[b]', 2],
+    ['[0]', 3],
+    ['0', 'numeric string key'],
+    ['01', 'leading zero key'],
+    ['"quoted"', 'quotes inside key'],
+    ['back\\slash', 'backslash'],
+    ['/slash', 'slash'],
+    ['$', 'dollar'],
+    ['__proto__', 'own key, must not pollute prototype'],
+    ['constructor', 'own key, must not shadow constructor'],
+    ['prototype', 'own key'],
+    ['toString', 'own key'],
+    ['valueOf', 'own key'],
+    ['hasOwnProperty', 'own key'],
+    ['Key', 'upper K'],
+    ['key', 'lower k'],
+    ['KEY', 'all caps'],
+    ['中文键', 'cjk key'],
+    ['😀 emoji key', 'emoji'],
+    ['zero\u200bwidth', 'zero width space'],
+    ['e\u0301', 'combining acute'],
+    ['long_key_' + 'x'.repeat(96), 'very long key'],
+    ['a'.repeat(160), 'another long key']
+  ];
+  return Object.fromEntries(pairs);
+}
+
+function complexNumbersSection() {
+  return {
+    zero: 0, one: 1, negative: -1, float: 0.1, sum: 0.30000000000000004,
+    tiny: 1e-7, minPositive: 5e-324, big: 1e21, bigger: 1e23,
+    nearMax: 1.7976931348623157e308, maxSafe: 9007199254740991,
+    unsafe: 9007199254740993, uint64Max: 18446744073709551615,
+    negativeFloat: -2.5, scientific: 6.02214076e23, elementary: 1.602176634e-19,
+    pi: 3.141592653589793, third: 0.3333333333333333, thousand: 1000,
+    negativeHuge: -9007199254740993, tenth: 0.1, fifth: 0.2,
+    subnormalBoundary: 2.2250738585072014e-308
+  };
+}
+
+function complexLimitJson() {
+  const rng = complexRng(0x5EED1234);
+  const counter = { n: 0 };
+
+  const meta = {
+    generator: 'scripts/generate-test-files.js',
+    sample: '32-complex-5000',
+    purpose: '内存模式（远低于 64 MiB，无索引）下展开全部恰好吃满 5000 节点预算的复杂度样本',
+    totalTreeNodes: COMPLEX_NODE_TARGET,
+    nodeBudgetLimit: 5000,
+    deterministic: true,
+    segments: ['deep_spine', 'wide_object', 'wide_array', 'matrix', 'json_strings', 'special_keys', 'numbers', 'records']
+  };
+  const deepSpine = complexDeepChain(256);
+  const wideObject = complexWideObject(rng, 700, counter);
+  const wideArray = complexWideArray(rng, 900, counter);
+  const matrix = complexMatrix(300);
+  const jsonStrings = complexJsonStringsSection();
+  const specialKeys = complexSpecialKeysSection();
+  const numbers = complexNumbersSection();
+
+  const fixedCost = [meta, deepSpine, wideObject, wideArray, matrix, jsonStrings, specialKeys, numbers]
+    .reduce((sum, value) => sum + countTreeNodes(value), 0);
+  // 根节点 1 + 全部子节点项 = 5000
+  const recordsCost = COMPLEX_NODE_TARGET - 1 - fixedCost;
+  if (recordsCost < 2) throw new Error('固定段已超过节点预算：' + fixedCost);
+
+  const recordRng = complexRng(0x51A7C0DE);
+  const records = [];
+  let rem = recordsCost - 1;   // records 数组自身占 1 个节点
+  while (rem > 0) {
+    const want = rem <= 6 ? rem : 6 + Math.floor(recordRng() * 45);
+    const cb = Math.min(want, rem);
+    records.push(complexValue(recordRng, cb, 1, counter, 'object'));
+    rem -= cb;
+  }
+
+  const doc = {
+    meta,
+    deep_spine: deepSpine,
+    wide_object: wideObject,
+    wide_array: wideArray,
+    matrix,
+    json_strings: jsonStrings,
+    special_keys: specialKeys,
+    numbers,
+    records
+  };
+  const total = countTreeNodes(doc);
+  if (total !== COMPLEX_NODE_TARGET) throw new Error(`节点数 ${total} ≠ ${COMPLEX_NODE_TARGET}`);
+  const text = JSON.stringify(doc, null, 2);
+  const roundTrip = countTreeNodes(JSON.parse(text));
+  if (roundTrip !== COMPLEX_NODE_TARGET) throw new Error(`序列化后节点数 ${roundTrip} ≠ ${COMPLEX_NODE_TARGET}`);
+  return text;
+}
 
 // --- 主流程 ---------------------------------------------------------------
 

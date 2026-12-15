@@ -19,7 +19,7 @@ export function discardPagedTree(root) {
 }
 
 // Commit only the latest request; cancelled/replaced branches cannot reappear.
-export function pagedChildren(node, container, source, path, render, changed, firstArrayOnly = false, onNavigate) {
+export function pagedChildren(node, container, source, path, render, changed, firstArrayOnly = false, { onNavigate, onMount } = {}) {
   let mountedStart = -1, generation = 0, controller = null;
   let pending = null, pendingKey, pendingOffset;
   let releasePage = null;
@@ -74,6 +74,7 @@ export function pagedChildren(node, container, source, path, render, changed, fi
           if (child) children.push(child);
           if(source.paged === false && page.items.length > 500 && index % 100 === 99) await new Promise(resolve => setTimeout(resolve, 0));
         }
+        const mountedCount = children.length;
         if (page.total > limit) {
           const {start, end, total} = page;
           const navigation = document.createElement('div');
@@ -94,6 +95,7 @@ export function pagedChildren(node, container, source, path, render, changed, fi
         node._pageStart = page.start;
         trimmed = false;
         node._pageError = null;
+        if (onMount) onMount(mountedCount === children.length ? children : children.slice(0, mountedCount));
         if (!deferChange) changed();
         source.prefetchChildren?.(path, page, { firstArrayOnly, signal });
         return true;

@@ -1,7 +1,10 @@
 /** Observe the transformed canvas in screen coordinates. Retain lightweight
  * shells while the caller releases payload DOM; no tree state lives here. */
+const SUSPEND_BATCH_SIZE = 16;
+const SUSPEND_BUDGET_MS = 4;
+
 export class ViewportWindow {
-  #observer; #records = new Map(); #timer = null;
+  #observer; #records = new Map(); #timer = null; #continuation = null; #scan = null;
   constructor(root, { Observer = globalThis.IntersectionObserver, delay = 700,
     now = () => performance.now(), schedule = (fn, ms) => setTimeout(fn, ms), cancel = id => clearTimeout(id) } = {}) {
     this.delay = delay; this.now = now; this.schedule = (fn, ms) => schedule(fn, ms); this.cancel = id => cancel(id);
@@ -28,22 +31,53 @@ export class ViewportWindow {
     const record = this.#records.get(node);
     record?.controller?.abort(); this.#observer?.unobserve(node); this.#records.delete(node);
     delete node._disposeViewport; delete node._wakeViewport;
+    if (!this.#records.size) this.#cancelSweep();
   }
   clear() {
     for (const node of this.#records.keys()) this.unwatch(node);
+    this.#cancelSweep();
+  }
+  #cancelSweep() {
     if (this.#timer !== null) this.cancel(this.#timer);
-    this.#timer = null;
+    if (this.#continuation !== null) this.cancel(this.#continuation);
+    this.#timer = this.#continuation = this.#scan = null;
   }
   #queue() {
     if (this.#timer !== null) return;
-    this.#timer = this.schedule(() => { this.#timer = null; this.sweep(); }, this.delay);
+    this.#timer = this.schedule(() => {
+      this.#timer = null;
+      if (this.#scan) this.#queue();
+      else this.sweep();
+    }, this.delay);
   }
   sweep() {
-    for (const [node, record] of this.#records) {
+    if (this.#scan || !this.#records.size) return;
+    this.#scan = this.#records.entries();
+    this.#suspendBatch();
+  }
+  #suspendBatch() {
+    const deadline = this.now() + SUSPEND_BUDGET_MS;
+    const prepared = [];
+    // Read geometry before any card is replaced in this batch.
+    do {
+      const entry = this.#scan.next();
+      if (entry.done) { this.#scan = null; break; }
+      const [node, record] = entry.value;
       if (node.isConnected === false) { this.unwatch(node); continue; }
       if (record.near || record.sleeping || record.loading) continue;
       if (this.now() < Math.max(record.farSince + this.delay, record.protectedUntil)) { this.#queue(); continue; }
-      if (record.suspend() !== false) record.sleeping = true;
+      const measurement = record.measure?.();
+      if (measurement !== false) prepared.push([record, measurement]);
+    } while (this.#scan && prepared.length < SUSPEND_BATCH_SIZE && this.now() < deadline);
+
+    for (const [record, measurement] of prepared) {
+      if (record.suspend(measurement) !== false) record.sleeping = true;
+    }
+    if (this.#scan) {
+      this.#continuation = this.schedule(() => {
+        this.#continuation = null;
+        this.#suspendBatch();
+      }, 0);
     }
   }
   wake(node, force = false) {

@@ -4,7 +4,7 @@ import { ViewportWindow } from '../src/viewport-window.js';
 
 function fixture() {
   let observer, time = 0;
-  const timers = new Set();
+  const timers = new Map();
   class Observer {
     nodes = new Set();
     constructor(callback, options) { this.callback = callback; this.options = options; observer = this; }
@@ -12,12 +12,39 @@ function fixture() {
     unobserve(node) { this.nodes.delete(node); }
   }
   const window = new ViewportWindow({}, { Observer, now: () => time,
-    schedule: fn => { timers.add(fn); return fn; }, cancel: fn => timers.delete(fn) });
+    schedule: (fn, delay) => { timers.set(fn, delay); return fn; }, cancel: fn => timers.delete(fn) });
   return { window, timers, observer: () => observer,
     advance: milliseconds => { time += milliseconds; window.sweep(); },
+    runContinuation: () => {
+      const [fn] = Array.from(timers).find(([, delay]) => delay === 0);
+      timers.delete(fn); fn();
+    },
     emit: (node, near) => observer.callback([{ target: node, isIntersecting: near }]) };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('a batch measures before replacing any cards and checks visibility again after yielding', () => {
+  const f = fixture(), calls = [];
+  const nodes = Array.from({length: 34}, () => ({isConnected: true}));
+  for (const [index, node] of nodes.entries()) {
+    f.window.watch(node, {
+      measure: () => { calls.push(['read', index]); return {index}; },
+      suspend: measured => { calls.push(['write', measured.index]); },
+      resume: () => true
+    });
+    f.emit(node, false);
+  }
+  f.advance(700);
+  const batch = start => ['read', 'write'].flatMap(action =>
+    Array.from({length: 16}, (_, index) => [action, start + index]));
+  assert.deepEqual(calls, batch(0));
+  f.emit(nodes[16], true);
+  f.runContinuation();
+  assert.deepEqual(calls, [...batch(0), ...batch(17)]);
+  f.window.clear();
+  assert.equal(f.timers.size, 0);
+  assert.equal(f.observer().nodes.size, 0);
+});
 
 test('far fields unload after a grace interval and restore when they approach the viewport', async () => {
   const f = fixture(), node = { isConnected: true };

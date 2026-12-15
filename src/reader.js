@@ -64,11 +64,12 @@ function updateIdeScope(){
   const pair = touching || pairs.findLast(pair => before(pair.start,caret) && before(caret,pair.end));
   if(!pair) return;
   const first = doc.ideRows?.get(pair.start.line)?.children[1];
-  if(first){
+  const capWidth = pair.start.column - pair.indent;
+  if(first && capWidth > 0){
     ideScopeCap = document.createElement('span');
     ideScopeCap.className = `ide-scope-cap ide-bracket-${pair.colour}`;
     ideScopeCap.style.setProperty('--scope-indent', String(pair.indent));
-    ideScopeCap.style.setProperty('--scope-width', String(Math.max(1,pair.start.column-pair.indent+1)));
+    ideScopeCap.style.setProperty('--scope-width', String(capWidth));
     first.appendChild(ideScopeCap);
   }
   for(const point of [pair.start,pair.end]){
@@ -701,6 +702,8 @@ const viewport = document.getElementById('viewport');
 const world = document.getElementById('world');
 const tree = document.getElementById('tree');
 const viewportWindow = new ViewportWindow(viewport);
+// Indexed pages can mount several batches of children before the next view update.
+const pendingIndexedNodes = new Set();
 const pathText = document.getElementById('pathText');
 
 const fileRail = document.getElementById('fileRail');
@@ -994,6 +997,7 @@ function activateDoc(id, designPath = null){
   if(changedDoc && settingsMask.classList.contains('open')) updateTemplateStatus();
   if(doc.design && !canDesign(doc)) leaveDesign(doc);
   expansionGeneration++;
+  pendingIndexedNodes.clear();
   viewportWindow.clear();
   discardPagedTree(tree);
   closeEditor();
@@ -2417,6 +2421,7 @@ function withdrawView(){
   document.getElementById('ideInput').value = '';
   document.getElementById('ideLines').replaceChildren();
   nodeBudget.reset(); updateNodeBudgetNotice();
+  pendingIndexedNodes.clear();
   viewportWindow.clear();
   discardPagedTree(tree);
   activeDocId = null;
@@ -2437,6 +2442,7 @@ function withdrawView(){
 /* ---------- 树渲染 ---------- */
 function renderTree(data, rootLabel){
   nodeBudget.reset(); updateNodeBudgetNotice();
+  pendingIndexedNodes.clear();
   viewportWindow.clear();
   expansionGeneration++;
   discardPagedTree(tree);
@@ -2448,6 +2454,7 @@ function renderTree(data, rootLabel){
   tree.innerHTML = '';
   const root = createNode(rootLabel || 'root', doc.source.getRoot(), [], true, false, doc.source);
   tree.appendChild(root);
+  if(doc.source.indexed) pendingIndexedNodes.add(root);
   syncReadingActions();
 
   /* 初始全部收起，只显示根节点 */
@@ -2464,9 +2471,10 @@ const nodeBudget = new NodeBudget(tree, { viewport, onVisible:scheduleOverflowSw
 const nodeBudgetNotice = document.getElementById('nodeBudgetNotice');
 const nodeBudgetStatus = document.getElementById('nodeBudgetStatus');
 const reclaimNodesBtn = document.getElementById('reclaimNodesBtn');
-const yieldTreeWork = () => new Promise(resolve => setTimeout(resolve, 0));
+const yieldTreeWork = (delay = 0) => new Promise(resolve => setTimeout(resolve, delay));
 function updateNodeBudgetNotice(count){
-  nodeBudgetNotice.hidden = !nodeBudget.update(count);
+  const hidden = !nodeBudget.update(count);
+  if(nodeBudgetNotice.hidden !== hidden) nodeBudgetNotice.hidden = hidden;
 }
 const nodeLimitToastTime = new WeakMap();
 function showNodeLimit(scope = tree, message){
@@ -2619,13 +2627,14 @@ tree.addEventListener('pointerover', updateBranchLineHover);
 tree.addEventListener('pointerout', updateBranchLineHover);
 
 function updateVirtualization(){
-  const nodes = tree.querySelectorAll('.tree-node');
-  const n = nodes.length;
+  const indexed = activeDoc()?.source?.indexed;
+  const nodes = indexed ? [...pendingIndexedNodes].filter(node => tree.contains(node)) : tree.querySelectorAll('.tree-node');
+  pendingIndexedNodes.clear();
   nodeBudget.observe(nodes);
   // Reaching the count alone is normal for wide files. Prompt only when an
   // explicit expansion actually stops at the budget (showNodeLimit).
-  updateNodeBudgetNotice(n);
-  if(viewportWindow.enabled && activeDoc()?.source?.indexed){
+  updateNodeBudgetNotice(indexed ? undefined : nodes.length);
+  if(viewportWindow.enabled && indexed){
     for(const node of nodes){
       if(node._source?.indexed && node._setPageRetained){
         const children = directChildrenContainer(node);
@@ -2652,19 +2661,23 @@ function syncReadingActions(){
 // structure, expansion state and page cursor; payload cards are recreated on demand.
 function observeLeaf(node){
   viewportWindow.watch(node, {
-    suspend(){
+    measure(){
       if(node.classList.contains('branch') || node._jsonSource || node.classList.contains('current-match')) return false;
       const main = node.firstElementChild;
-      if(!main || main.offsetWidth <= 0 || main.offsetHeight <= 0) return false;
+      if(!main) return false;
       const rect = main.getBoundingClientRect();
+      if(rect.width <= 0 || rect.height <= 0) return false;
       const scale = lastViewState?.scale || 1;
+      return {main, width: rect.width / scale, height: rect.height / scale};
+    },
+    suspend({main, width, height}){
       const shell = document.createElement('button');
       shell.type = 'button'; shell.className = 'node-main viewport-placeholder';
-      shell.style.width = rect.width / scale + 'px'; shell.style.height = rect.height / scale + 'px';
+      shell.style.width = width + 'px'; shell.style.height = height + 'px';
       shell.textContent = t('加载内容…'); shell.setAttribute('aria-label', t('加载字段 ') + node._key);
       shell.addEventListener('click', wakeViewportNode);
       main.replaceWith(shell);
-      node._searchValue = ''; node._keyEl = null; node.dataset.searchText = '';
+      node._searchValue = ''; node._card = null; node._keyEl = null; node.dataset.searchText = '';
       node.classList.add('viewport-sleeping');
       return true;
     },
@@ -2785,9 +2798,14 @@ function attachChildren(node, card, toggle, source, sourcePath, path){
     if(isHiddenDataPath(childPath, hidden, hiddenExact)) return null;
     return createNode(item.arrayItem ? arrayIndexLabel(item.key) : String(item.key), item,
       childPath, false, item.arrayItem, source);
-  }, () => { updateVirtualization(); scheduleOverflowSweep(); }, false, first => {
-    focusGeneration++;
-    centerNode(first?._path ? first : node);
+  }, () => { updateVirtualization(); scheduleOverflowSweep(); }, false, {
+    onMount: doc?.source?.indexed ? mounted => {
+      for(const child of mounted) pendingIndexedNodes.add(child);
+    } : undefined,
+    onNavigate: first => {
+      focusGeneration++;
+      centerNode(first?._path ? first : node);
+    }
   });
 
   const toggleNode = e => {
@@ -2832,6 +2850,7 @@ function buildJsonChildren(node){
   node._childrenType = descriptor.type;
   node._childCount = descriptor.childCount;
   attachChildren(node, card, toggle, source, [], node._path || []);
+  if(node._source?.indexed) pendingIndexedNodes.add(node);
   updateVirtualization();
 }
 
@@ -3068,6 +3087,8 @@ async function expandVisible(root, scope = tree){
   const editor = scope === editorTree;
   const view = editor ? editorView : mainView;
   const area = editor ? editorViewport : viewport;
+  const inMemory = !editor && root._source?.paged === false;
+  const branchesPerBatch = inMemory ? 48 : 12;
   const current = () => generation === expansionGeneration && docId === activeDocId && root.isConnected !== false;
   const candidates = new Map();
   const addBranches = nodes => {
@@ -3086,6 +3107,11 @@ async function expandVisible(root, scope = tree){
   let hold;
   let batch = 0, measuredViewport;
   while(candidates.size && current()){
+    // Mounting a batch can trigger layout. Give active panning the canvas first.
+    if(inMemory && view.isMoving()){
+      await yieldTreeWork(80);
+      continue;
+    }
     const viewportRect = area.getBoundingClientRect();
     const scale = view.state.scale;
     const moved = inputRevision !== view.inputRevision();
@@ -3105,7 +3131,7 @@ async function expandVisible(root, scope = tree){
     };
     let count = scope.querySelectorAll('.tree-node').length;
     // Reuse distances between batches, and resample after input or layout changes.
-    const remeasure = batch++ % 8 === 0 || moved || (lostAnchor && anchor) ||
+    const remeasure = batch++ % (inMemory ? 4 : 8) === 0 || moved || (lostAnchor && anchor) ||
       !sameCanvasRect(measuredViewport, viewportRect);
     measuredViewport = viewportRect;
     const ranked = [...candidates.values()];
@@ -3116,7 +3142,10 @@ async function expandVisible(root, scope = tree){
     }
     ranked.sort((first, second) => first.distance - second.distance);
     let added = 0;
-    for(const {node} of ranked.slice(0, 12)){
+    let opened = 0;
+    // In-memory pages can share a render update. Yield early when mounting is expensive.
+    const deadline = inMemory ? performance.now() + 8 : Infinity;
+    for(const {node} of (inMemory ? ranked : ranked.slice(0, branchesPerBatch))){
       candidates.delete(node);
       if(node.isConnected === false) continue;
       const needsPage = node._pageStart === undefined;
@@ -3135,7 +3164,7 @@ async function expandVisible(root, scope = tree){
         added += created;
       }
       addBranches(children);
-      if(added >= 300) break;
+      if(++opened >= branchesPerBatch || added >= 300 || (inMemory && performance.now() >= deadline)) break;
     }
     if(editor) updateEditorVirtualization();
     else updateVirtualization();
@@ -3143,7 +3172,7 @@ async function expandVisible(root, scope = tree){
     // Layout can still change when visible cards get their overflow badges.
     await yieldTreeWork();
     if(!current()) return;
-    restoreAnchor();
+    if(!inMemory || !view.isMoving()) restoreAnchor();
     if(count >= nodeBudget.limit && candidates.size){ stoppedAtLimit = true; break; }
   }
   if(!current()) return;
