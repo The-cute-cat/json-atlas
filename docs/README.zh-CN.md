@@ -43,7 +43,12 @@
 
 ## 下载与安装
 
-后续正式版将正式支持 **VS Code** 和 **IntelliJ Platform** 的 JSON Atlas Local 插件。目前可从 [GitHub 发布页](https://github.com/The-cute-cat/json-atlas/releases) 下载预览版。安装方式见 [VS Code 扩展说明](../extensions/vscode/README.md)和 [IntelliJ 插件说明](../extensions/intellij/README.md)。
+自 **0.6.0 正式版**起，JSON Atlas 通过 **JSON Atlas Local** 插件正式支持 VS Code 和 IntelliJ Platform。两款插件均可在 IDE 内以只读树形视图预览已保存的本地 JSON 和 JSON Lines 文件，上限为 32 MiB。可从 [GitHub 发布页](https://github.com/The-cute-cat/json-atlas/releases) 下载 VSIX 或 ZIP 手动安装，也可在对应插件版本上架后从商店安装。
+
+| 插件 | 运行要求 | 安装入口 |
+| --- | --- | --- |
+| VS Code | 桌面版 VS Code 1.90 或更高版本 | [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=The-cute-cat.json-atlas-local) · [扩展说明](../extensions/vscode/README.md) |
+| IntelliJ Platform | 插件 0.1.8 需要 2026.2（构建号 `262`）或更高版本，并需要 JCEF | [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37319-json-atlas-local) · [插件说明](../extensions/intellij/README.md) |
 
 [发布页](https://github.com/The-cute-cat/json-atlas/releases) 提供中英文双语 EXE 安装包和免安装 ZIP。正式版还提供英文（`en-US`）和简体中文（`zh-CN`）两种 MSI，按安装向导语言选择即可。安装后可在设置中切换应用界面语言。若启动时提示缺少 WebView2，请安装 Microsoft 提供的 Evergreen Runtime 后重试。[下载 WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download)。
 

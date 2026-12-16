@@ -128,7 +128,7 @@ jobs:
         if: steps.source.outputs.available == 'true' && matrix.component == 'intellij'
         run: |
           npm run build:intellij-preview
-          gradle -p extensions/intellij --no-daemon buildPlugin verifyPluginStructure
+          gradle -p extensions/intellij --no-daemon buildPlugin check verifyPluginStructure
 
       - name: 为插件安装包生成构建证明
         if: steps.source.outputs.available == 'true'

@@ -2,6 +2,10 @@
 
 ## 尚未发布
 
+### 平台支持
+
+- 从 0.6.0 正式版起，正式提供 VS Code 和 IntelliJ Platform 的 JSON Atlas Local 插件，支持在 IDE 内只读预览最大 32 MiB 的本地 JSON 和 JSON Lines 文件。IntelliJ 插件 0.1.8 从 2026.2（构建号 `262`）起开放安装。
+
 ### 改进与修复
 
 - 修复 IDE 视图中的括号引导线横向越过起始括号一列的问题。

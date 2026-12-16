@@ -165,6 +165,8 @@ Windows、Linux 和 IDE 插件的最终文件由各自的构建任务生成证�
 
 IntelliJ 插件首次上架需要登录 [JetBrains Marketplace](https://plugins.jetbrains.com/) 并手动上传发布页的插件 ZIP。完成首次上传后，在 JetBrains Marketplace 的 **My Tokens** 创建令牌，并将它存入仓库的 Actions secret `JETBRAINS_MARKETPLACE_TOKEN`。后续 GitHub 正式版公开时，**Publish IntelliJ Platform Plugin** 会把发布页上的同一份 ZIP 提交到 JetBrains Marketplace 的稳定渠道。每次提交新的插件内容时，发布前更新 IntelliJ 插件自己的版本号。JetBrains 审核进度可在插件页面查看。
 
+扩展 IntelliJ Platform 兼容范围时，更新插件的 Gradle 配置和 `plugin.xml`，继续以最早支持的版本编译。发布前用 `gradle -p extensions/intellij verifyPlugin` 检查 IntelliJ IDEA 2026.2 和 2026.3 的二进制兼容性，并在目标 IDE 中验证 JCEF 预览。
+
 免安装版 `windows-x64-<版本>-portable.zip` 解压后直接运行 `json-atlas.exe`，依赖系统已安装 WebView2 Runtime。免安装版不注册文件关联、不提供卸载入口，草稿确认时一并验证。不要向仓库提交签名证书或其他凭据。
 
 ## Microsoft Store

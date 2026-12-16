@@ -1,10 +1,12 @@
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
+
 plugins {
     id 'java'
     id 'org.jetbrains.intellij.platform' version '2.20.1'
 }
 
 group = 'io.github.thecutecat'
-version = '0.1.7'
+version = '0.1.8'
 
 repositories {
     mavenCentral()
@@ -20,6 +22,7 @@ dependencies {
             intellijIdea('2026.2.0.1')
         }
         bundledPlugin('com.intellij.modules.jcef')
+        pluginVerifier()
     }
 }
 
@@ -39,13 +42,23 @@ intellijPlatform {
         changeNotes.set(changelogHtml)
         ideaVersion {
             sinceBuild = '262'
-            untilBuild = '262.*'
+            untilBuild = provider { null }
+        }
+    }
+    pluginVerification {
+        ides {
+            create(IntelliJPlatformType.IntellijIdea, '2026.2.0.1')
+            create(IntelliJPlatformType.IntellijIdea, '2026.3.0.1')
         }
     }
     instrumentCode = false
 }
 
 def preview = layout.projectDirectory.file('../../dist/intellij/preview.html')
+tasks.named('check') {
+    dependsOn tasks.named('verifyPlugin')
+}
+
 tasks.named('processResources') {
     doFirst {
         if (!preview.asFile.isFile()) {

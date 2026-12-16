@@ -2,7 +2,7 @@
     <id>io.github.thecutecat.json-atlas</id>
     <name>JSON Atlas Local</name>
     <vendor url="https://github.com/The-cute-cat/json-atlas">The-cute-cat</vendor>
-    <idea-version since-build="262" until-build="262.*"/>
+    <idea-version since-build="262"/>
     <description><![CDATA[
         <p><b>JSON Atlas Local</b> opens local JSON and JSON Lines as an interactive tree in the IDE's main editor area.</p>
         <p><b>简体中文</b> · 在项目树中右键文件，选择 <b>用 JSON Atlas Local 打开</b>，即可在主编辑区查看只读树形预览。
@@ -26,7 +26,7 @@
         array labels, JSON Lines handling, Vim-style shortcuts, and node menu items.</p>
         <p>Supports <code>.json</code>, <code>.jsonl</code>, <code>.ndjson</code>, and <code>.jsonlines</code> files
         up to <b>32 MiB</b>. The preview reads the saved file locally in read-only mode. To pick up saved changes,
-        close and reopen the preview. Requires a 2026.2 IntelliJ Platform IDE with JCEF available.</p>
+        close and reopen the preview. Requires IntelliJ Platform 2026.2 (build 262) or later with JCEF available.</p>
         <p><a href="https://github.com/The-cute-cat/json-atlas">Project and documentation</a> ·
         <a href="https://github.com/The-cute-cat/json-atlas/issues">Report an issue</a></p>
     ]]></description>

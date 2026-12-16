@@ -57,7 +57,12 @@ The desktop app checks GitHub Releases daily for new stable versions. **Check fo
 | macOS preview | Apple silicon and macOS 15 or later. Sign in to GitHub and download the artifact from a successful [preview workflow run](https://github.com/The-cute-cat/json-atlas/actions/workflows/macos-preview.yml). Open the DMG and drag the app into Applications. Gatekeeper may block the preview because it is not notarized. |
 | Linux desktop | Official x86_64 support starts with stable 0.6.0. Get the `.deb` for Ubuntu 24.04 / 26.04 LTS, Debian 12 / 13, or Linux Mint 22.x, or the `.rpm` for Fedora Workstation 44 / 45 from [Releases](https://github.com/The-cute-cat/json-atlas/releases). |
 
-Official support for the JSON Atlas Local plugins for **VS Code** and the **IntelliJ Platform** is planned for a future stable release. Preview builds are available on the [GitHub Releases page](https://github.com/The-cute-cat/json-atlas/releases). See the installation instructions for [VS Code](extensions/vscode/README.md) and the [IntelliJ Platform](extensions/intellij/README.md).
+Official IDE support starts with stable **0.6.0** through the **JSON Atlas Local** plugins. Both offer a read-only tree preview for saved local JSON and JSON Lines files up to 32 MiB. Download the VSIX or ZIP from [GitHub Releases](https://github.com/The-cute-cat/json-atlas/releases), or install from the respective marketplace once the plugin version is available there.
+
+| Plugin | Requirements | Installation |
+| --- | --- | --- |
+| VS Code | Desktop VS Code 1.90 or later | [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=The-cute-cat.json-atlas-local) · [VS Code guide](extensions/vscode/README.md) |
+| IntelliJ Platform | Plugin 0.1.8 requires 2026.2 (build `262`) or later with JCEF | [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37319-json-atlas-local) · [IntelliJ Platform guide](extensions/intellij/README.md) |
 
 If the app reports a missing WebView2 Runtime, install the Evergreen Runtime and try again. [Download WebView2 from Microsoft](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download).
 
