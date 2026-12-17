@@ -360,6 +360,9 @@ body:has(#fileRail.rail-menu-open) > .app-tooltip{display:none}
 @keyframes loading-pulse{50%{opacity:.35}}
 @media(prefers-reduced-motion:reduce){.loading-spinner{animation:loading-pulse 1.6s ease-in-out infinite;will-change:opacity}}
 .world{
+  /* Pointer capture gives the viewport the dragging cursor. Keep the tree's
+     inherited cursor stable when the drag starts and ends. */
+  cursor:grab;
   position:absolute;
   left:0;
   top:0;
@@ -1018,6 +1021,14 @@ body:has(#fileRail.rail-menu-open) > .app-tooltip{display:none}
   margin:0;
 }
 .root-node{margin:9px 0}
+/* Cull whole offscreen branches without estimating row sizes. Leave space
+   outside each branch for card shadows, focus rings and search highlights. */
+@supports (overflow-clip-margin:32px){
+  #tree.memory-tree>.root-node>.children>.branch{
+    contain:paint;
+    overflow-clip-margin:32px;
+  }
+}
 .node-main{
   display:flex;
   align-items:flex-start;

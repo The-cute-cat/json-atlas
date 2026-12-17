@@ -14,6 +14,8 @@ JSON Atlas is a free, open-source reader and editor for local JSON, JSONL, and N
 
 ![A sample API response on the JSON Atlas tree canvas](assets/screenshots/hero.png)
 
+**A million records in a 10 GB JSONL file.** In a Windows desktop test, JSON Atlas showed the root in **5.36 s** on first open and **0.92–1.09 s** across two reopens with a saved index. You can browse while verification runs. [See the 1, 5 and 10 GB benchmarks](docs/performance.md).
+
 See [Releases](https://github.com/The-cute-cat/json-atlas/releases) for published builds, the [Microsoft Store listing](https://apps.microsoft.com/detail/9NXP62ZFCJXD) for the store edition, the [changelog](CHANGELOG.md) for changes, and the [contribution guide](CONTRIBUTING.md) for build instructions.
 
 On first launch, the interface uses the first supported language in your preferred language list. English and Simplified Chinese are supported, with English as the fallback. In **Settings → Appearance and view → Interface language**, you can choose a language and apply it immediately by restarting the desktop app or refreshing the web app, or apply it later.
@@ -122,7 +124,7 @@ In **Settings → Appearance and view → Appearance theme**, choose light, dark
 
 In **Settings → Appearance and view → File view mode**, choose *simple structures use the IDE automatically* or *prefer the IDE*. The tree is the default. Use **View → IDE view** to switch the current file on desktop or in the browser. Both views share content, edits, and search results, and IDE search jumps to the matching line.
 
-The IDE edits source text directly, including renaming keys and adding or deleting fields. Changes stay in a working copy until **File → Save** (Ctrl/⌘+S) writes them back or **File → Save As** (Ctrl/⌘+Shift+S) exports a copy. Syntax errors may exist temporarily in the draft and survive a file switch; fix them before switching to the tree view or saving. Both views share undo history of up to 50 steps; larger documents reduce it by snapshot size to a minimum of 10 steps. The IDE groups consecutive typing into one step. Undo with Ctrl/⌘+Z and redo with Ctrl/⌘+Shift+Z.
+The IDE edits source text directly, including renaming keys and adding or deleting fields. Changes stay in a working copy until **File → Save** (Ctrl/⌘+S) writes them back or **File → Save As** (Ctrl/⌘+Shift+S) exports a copy. Syntax errors may exist temporarily in the draft and survive a file switch; fix them before switching to the tree view or saving. Both views share undo and redo history with no step limit for ordinary files. Above the configured large-file threshold, history is capped at 50 steps and can shrink to 10 based on snapshot size. The IDE groups consecutive typing into one step. Undo with Ctrl/⌘+Z and redo with Ctrl/⌘+Shift+Z.
 
 Choose **Edit → Format document** or press Ctrl+Alt+L / ⌘+⌥+L. JSON uses two-space indentation. JSONL becomes one record per line with all records shown, regardless of the tree's first-record option. Formatting validates the whole document and reports errors or comment lines. It can be undone.
 

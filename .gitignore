@@ -21,6 +21,8 @@ src-tauri/gen/
 !/docs/README.fr.md
 !/docs/README.ja.md
 !/docs/README.zh-CN.md
+!/docs/performance.md
+!/docs/performance.zh-CN.md
 !/docs/guides/
 /docs/guides/*
 !/docs/guides/large-files.md

@@ -74,6 +74,22 @@ test('advanced indexed queries send compiled patterns and options in one request
   assert.equal(calls.length, count); source.dispose();
 });
 
+test('indexed literal search sends and uses numeric equivalence in both search paths', async () => {
+  const query = '1000000000000000000000';
+  const { source: native, calls, pending } = nativeFixture();
+  const result = native.search(query);
+  assert.equal(calls[0].args.numericQuery, 1e21);
+  pending[0].resolve({ hits: [['big']], truncated: false });
+  await result;
+  await native.dispose();
+
+  const info = { root: { path: [], type: 'number', childCount: 0, value: 1e21 } };
+  const fallback = new IndexedDataSource(async () => {}, 'number-test', info, true, { cache: new PageCache() });
+  assert.deepEqual((await fallback.search(query)).hits, [[]]);
+  assert.deepEqual((await fallback.search(query, { regex: true })).hits, []);
+  await fallback.dispose();
+});
+
 test('native search cancellation retries independently of the pending document request', async () => {
   const { source, calls, pending } = nativeFixture(); let cancelled = false;
   const search = source.search('target', { cancelled: () => cancelled });

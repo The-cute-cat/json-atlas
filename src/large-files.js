@@ -153,7 +153,7 @@ export class IndexedDataSource {
     finally { this.#prefetching = false; }
   }
   getText(path, { signal } = {}) { return this.#call('text', { path }, signal); }
-  async #nativeSearch(query, { rootLabel, indexBase, hidden, hiddenExact, cancelled, signal, limit, nativePattern, caseSensitive, scopePath }) {
+  async #nativeSearch(query, { rootLabel, indexBase, hidden, hiddenExact, cancelled, signal, limit, nativePattern, caseSensitive, scopePath, numericQuery }) {
     this.#check(signal);
     if (cancelled()) return null;
     for (const cancel of this.#searchJobs.values()) cancel();
@@ -171,7 +171,8 @@ export class IndexedDataSource {
     }, 40);
     signal?.addEventListener('abort', cancel, { once: true });
     try {
-      const advanced = { ...(nativePattern == null ? {} : { nativePattern, caseSensitive }), ...(scopePath ? { scopePath } : {}) };
+      const advanced = { ...(nativePattern == null ? {} : { nativePattern, caseSensitive }), ...(scopePath ? { scopePath } : {}),
+        ...(numericQuery === undefined ? {} : { numericQuery }) };
       const result = await this.#call('search', {
         searchId, query, rootLabel, indexBase, hidden: [...hidden], limit, ...advanced,
         ...(hiddenExact?.size ? { hiddenExact: [...hiddenExact] } : {})
@@ -255,7 +256,7 @@ export class IndexedDataSource {
         const branch = node.type === 'array' || node.type === 'object';
         const value = branch ? node.type : node.truncated ? await this.getText(node.path, { signal }) : String(node.value);
         if (cancelled()) return null;
-        if (pathInside(node.path, scopePath) && matcher.test(`${frame.key} ${value}`)) {
+        if (pathInside(node.path, scopePath) && matcher.test(`${frame.key} ${value}`, node.type === 'number' ? node.value : undefined)) {
           if (hits.length >= limit) return finish(true);
           hits.push(node.path);
         }

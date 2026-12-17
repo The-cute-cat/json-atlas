@@ -103,6 +103,24 @@ function setEditedText(doc, text, size = new Blob([text]).size){
   doc.text = text;
   doc.editedSize = size;
 }
+function pushEditRevision(doc, history, revision){
+  history.push(revision);
+  const size = Math.max(doc.size ?? 0, doc.editedSize ?? 0);
+  if(!doc.source?.indexed && !needsIndex(size, settings.largeFileThresholdMiB)) return;
+
+  // A document can grow past the threshold with a long history already in memory.
+  let textBytes = 0;
+  let keep = Math.min(history.length, MAX_EDIT_HISTORY);
+  for(let steps = 1; steps <= keep; steps++){
+    const {text, ideDraft} = history.at(-steps);
+    textBytes += 2 * ((text?.length ?? 0) + (ideDraft !== text ? (ideDraft?.length ?? 0) : 0));
+    if(steps >= MIN_EDIT_HISTORY && textBytes >= EDIT_HISTORY_TEXT_BUDGET){
+      keep = steps;
+      break;
+    }
+  }
+  if(history.length > keep) history.splice(0, history.length - keep);
+}
 function rememberEdit(doc, inputType = null, includeTreeState = false){
   doc.ideFolds?.clear();
   doc.savedText ??= doc.text;
@@ -110,19 +128,7 @@ function rememberEdit(doc, inputType = null, includeTreeState = false){
   const last = doc.ideEditGroup, now = Date.now();
   if(!inputType || last?.type !== inputType || now - last.time > 500){
     const history = doc.editHistory ||= [];
-    history.push(editRevision(doc, includeTreeState));
-    // Revisions keep full document text and may also retain an invalid IDE draft.
-    let textBytes = 0;
-    const maxSteps = Math.min(history.length, MAX_EDIT_HISTORY);
-    for(let steps = 1; steps <= maxSteps; steps++){
-      const {text, ideDraft} = history.at(-steps);
-      textBytes += 2 * ((text?.length ?? 0) + (ideDraft !== text ? (ideDraft?.length ?? 0) : 0));
-      if(steps >= MIN_EDIT_HISTORY && textBytes >= EDIT_HISTORY_TEXT_BUDGET){
-        history.splice(0, history.length - steps);
-        break;
-      }
-    }
-    if(history.length > MAX_EDIT_HISTORY) history.shift();
+    pushEditRevision(doc, history, editRevision(doc, includeTreeState));
   }
   doc.ideEditGroup = inputType ? {type:inputType, time:now} : null;
   doc.redoHistory = [];
@@ -2452,6 +2458,7 @@ function renderTree(data, rootLabel){
     doc.source = new MemoryDataSource(data);
   }
   tree.innerHTML = '';
+  tree.classList.toggle('memory-tree', doc.source.paged === false);
   const root = createNode(rootLabel || 'root', doc.source.getRoot(), [], true, false, doc.source);
   tree.appendChild(root);
   if(doc.source.indexed) pendingIndexedNodes.add(root);
@@ -5996,7 +6003,7 @@ function stepEditHistory(redo = false){
   const opposite = redo ? (doc.editHistory ||= []) : (doc.redoHistory ||= []);
   const current = editRevision(doc, Object.hasOwn(revision, 'openPaths'));
   if(doc.design && selectedCopyNode) current.topicSelection = selectedCopyNode._path;
-  opposite.push(current);
+  pushEditRevision(doc, opposite, current);
   doc.ideEditGroup = null;
   doc.ideFolds?.clear(); Object.assign(doc, revision);
   if(doc.savedText !== undefined) doc.dirty = doc.temporary || doc.missingFile === true || doc.text !== doc.savedText;
@@ -7003,7 +7010,9 @@ function createCanvasView(viewportEl, worldEl, labelEl, onChange){
 
   function apply(){
     paint();
-    if(labelEl) labelEl.textContent = `${Math.round(state.scale * 100)}%`;
+    // Replacing even identical text can invalidate styles across a large tree.
+    const percent = `${Math.round(state.scale * 100)}%`;
+    if(labelEl && labelEl.textContent !== percent) labelEl.textContent = percent;
     if(onChange) onChange(state);
   }
 
@@ -7056,7 +7065,9 @@ function createCanvasView(viewportEl, worldEl, labelEl, onChange){
   viewportEl.addEventListener('pointerdown', e => {
     /* 节点、按钮、输入控件不触发画布拖动 */
     if(e.target.closest('.node-card,.toggle,button,input,select,label')) return;
-    if(viewportEl === viewport) selectCopyNode(null);
+    // Clearing an already empty selection rewrites the design controls and
+    // can force style recalculation during pointer capture on large trees.
+    if(viewportEl === viewport && selectedCopyNode) selectCopyNode(null);
     viewportEl.focus({ preventScroll: true });
 
     state.dragging = true;

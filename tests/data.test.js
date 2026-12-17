@@ -98,6 +98,17 @@ test('search reaches unloaded pages, respects hidden fields and index base', asy
   assert.equal(labels[1].text, '1 x');
 });
 
+test('literal search matches equivalent numbers without normalizing strings or regex', async () => {
+  const value = JSON.parse('{"big":1e21,"string":"1e+21","uint64":18446744073709551615}');
+  const decimal = '1000000000000000000000';
+  assert.deepEqual((await searchData(value, decimal)).hits, [['big']]);
+  assert.deepEqual((await searchData(value, decimal, { wholeWord: true })).hits, [['big']]);
+  assert.deepEqual((await searchData(value, decimal, { regex: true })).hits, []);
+  assert.deepEqual((await searchData(value, '1e+21')).hits, [['big'], ['string']]);
+  assert.deepEqual((await searchData(value, '18446744073709551615')).hits, [['uint64']]);
+  assert.equal(String(value.uint64), '18446744073709552000');
+});
+
 test('search yields, cancels obsolete work and caps broad queries', async () => {
   let cancelled = false, yielded = false;
   const value = Array.from({ length: 10000 }, (_, i) => ({ id: i }));

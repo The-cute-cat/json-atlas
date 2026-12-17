@@ -1437,6 +1437,7 @@ test('bulk expansion starts by the viewport and respects the mounted node budget
   api.add(doc);
   api.activateDoc(doc.id);
   const tree = elements.get('tree');
+  assert.equal(tree.classList.contains('memory-tree'), true);
   await api.expandOne(tree.firstElementChild);
   elements.get('viewport').getBoundingClientRect = () => ({top:1990, bottom:2090, left:0, right:800});
   const opened = [];
@@ -1452,6 +1453,32 @@ test('bulk expansion starts by the viewport and respects the mounted node budget
   assert(opened.indexOf(50) < opened.indexOf(25));
   assert(tree.querySelectorAll('.tree-node').length <= 5000);
   assert.equal(elements.get('nodeBudgetNotice').hidden, false);
+});
+
+test('background drags clear a selection once and leave idle design controls untouched', async () => {
+  const {api,elements,flush} = reader();
+  const doc = api.buildDoc('{}', 'drag.json', 2);
+  api.add(doc);
+  api.activateDoc(doc.id);
+  elements.get('designModeBtn').click();
+  await flush();
+  const root = elements.get('tree').firstElementChild;
+  const view = elements.get('viewport');
+  const drag = () => {
+    view.listeners.get('pointerdown')({target:{closest:()=>null},pointerId:1,clientX:0,clientY:0});
+    view.listeners.get('pointerup')();
+  };
+  assert.ok(root.classList.contains('selected-node'));
+  assert.equal(elements.get('designChild').disabled, false);
+  drag();
+  assert.equal(root.classList.contains('selected-node'), false);
+  assert.equal(elements.get('designChild').disabled, true);
+  const mode = elements.get('designModeBtn');
+  const label = mode.textContent;
+  let writes = 0;
+  Object.defineProperty(mode, 'textContent', {get:()=>label, set(){ writes++; }});
+  drag();
+  assert.equal(writes, 0);
 });
 
 test('bulk expansion of an in-memory tree pauses during a drag and resumes on release', async () => {
@@ -1706,6 +1733,24 @@ test('inactive errors and skipped JSONL rows remain marked, including empty file
   const invalidTab = elements.get('fileRail').querySelectorAll('.file-slot.active')[0].firstElementChild;
   assert.match(invalidTab.title, /\nJSON 解析失败： Unexpected end of JSON input$/);
   assert.match(elements.get('docError').querySelectorAll('.doc-error-body')[0].textContent, /JSON 解析失败：\n/);
+});
+
+test('panning leaves the zoom label DOM untouched on both canvases', () => {
+  const {elements} = reader();
+  for(const [viewport, label] of [['viewport','zoomLabel'], ['editorViewport','editorZoomLabel']]){
+    let writes = 0, value = '100%';
+    Object.defineProperty(elements.get(label), 'textContent', {
+      get(){ return value; },
+      set(next){ value = next; writes++; }
+    });
+    const wheel = elements.get(viewport).listeners.get('wheel');
+    wheel({deltaX:0, deltaY:50, preventDefault(){}});
+    assert.equal(writes, 0);
+    wheel({ctrlKey:true, deltaY:1, clientX:50, clientY:50, preventDefault(){}});
+    wheel({deltaX:20, deltaY:0, preventDefault(){}});
+    assert.equal(writes, 1);
+    assert.equal(value, '90%');
+  }
 });
 
 test('both canvas zoom controls stop at 100% and the percentage restores zoom around the center', () => {
@@ -2001,6 +2046,7 @@ test('temporarily hiding an indexed array row keeps its page and other rows visi
   await api.loadFile({path:'D:/paged.json'});
   await flush();
   const tree = elements.get('tree');
+  assert.equal(tree.classList.contains('memory-tree'), false);
   await api.expandOne(tree.firstElementChild, undefined, 500);
   assert.deepEqual(observed, tree.querySelectorAll('.tree-node'));
   const row = index => tree.querySelectorAll('.tree-node').find(node => node.dataset.path === `$[${index}]`);
@@ -2990,6 +3036,29 @@ test('IDE settings, search, manual switching and edits share the active revision
   keyListeners.get('keydown')({key:'F6',ctrlKey:true,shiftKey:true,target:elements.get('viewport'),preventDefault(){}});
   assert.equal(elements.get('toast').textContent,'大文件仅支持树形视图');
   assert.equal(elements.get('ideView').hidden,true);
+});
+
+test('ordinary documents retain more than 50 undo and redo steps until a large revision is recorded', () => {
+  const {api, elements} = reader();
+  api.configure({viewMode:'ide', largeFileThresholdMiB:32});
+  const doc = api.buildDoc('0', 'history.json', 1);
+  api.add(doc);
+  api.activateDoc(doc.id);
+  for(let n = 1; n <= 60; n++) api.handleIdeInput(String(n));
+  for(let n = 59; n >= 0; n--){
+    elements.get('undoEditBtn').click();
+    assert.equal(doc.text, String(n));
+  }
+  for(let n = 1; n <= 60; n++){
+    elements.get('redoEditBtn').click();
+    assert.equal(doc.text, String(n));
+  }
+  doc.editedSize = 32 * 1024 * 1024;
+  api.handleIdeInput('61');
+  assert.equal(doc.editHistory.length, 61);
+  doc.editedSize = 32 * 1024 * 1024 + 1;
+  api.handleIdeInput('62');
+  assert.equal(doc.editHistory.length, 50);
 });
 
 test('IDE typing groups keep the starting revision and allow redo', () => {

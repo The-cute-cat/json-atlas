@@ -2,7 +2,7 @@
 use super::*;
 use crate::native_error::NativeError;
 use serde::Deserialize;
-use std::{borrow::Cow, collections::HashSet};
+use std::collections::HashSet;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,6 +25,8 @@ pub struct Options {
     native_pattern: Option<String>,
     #[serde(default)]
     case_sensitive: bool,
+    #[serde(default)]
+    numeric_query: Option<f64>,
     #[serde(default)]
     scope_path: Option<Vec<Value>>,
 }
@@ -113,6 +115,12 @@ impl Search<'_> {
         matcher.feed_checked(text, self.cancel)?;
         Ok(matcher.finish())
     }
+    fn matches_number(&mut self, label: &str, value: f64) -> Result<bool> {
+        if self.options.numeric_query == Some(value) {
+            return Ok(true);
+        }
+        self.matches(label, &number(value))
+    }
     pub(super) fn value(
         &mut self,
         value: &Value,
@@ -123,18 +131,17 @@ impl Search<'_> {
             return Ok(false);
         }
         // Borrow scalar text where possible: this runs once per visited node.
-        let text: Cow<'_, str> = match value {
-            Value::Object(_) => Cow::Borrowed("object"),
-            Value::Array(_) => Cow::Borrowed("array"),
-            Value::String(s) => Cow::Borrowed(s.as_str()),
-            Value::Number(n) => {
-                Cow::Owned(number(n.as_f64().ok_or_else(|| {
-                    NativeError::localized("Invalid number", "无效数字")
-                })?))
-            }
-            _ => Cow::Owned(value.to_string()),
+        let matched = match value {
+            Value::Object(_) => self.matches(label, "object")?,
+            Value::Array(_) => self.matches(label, "array")?,
+            Value::String(s) => self.matches(label, s)?,
+            Value::Number(n) => self.matches_number(
+                label,
+                n.as_f64()
+                    .ok_or_else(|| NativeError::localized("Invalid number", "无效数字"))?,
+            )?,
+            _ => self.matches(label, &value.to_string())?,
         };
-        let matched = self.matches(label, text.as_ref())?;
         if self.accept(path, matched) {
             return Ok(true);
         }
@@ -217,16 +224,16 @@ impl Search<'_> {
                 &mut self.pattern,
                 self.cancel,
             )?
+        } else if node.kind == 6 {
+            let raw = input.raw(node.start, node.end)?;
+            let value = serde_json::from_str::<f64>(&raw).map_err(err)?;
+            self.matches_number(context.label, value)?
         } else {
             let text = match node.kind {
                 1 => "object".into(),
                 2 => "array".into(),
                 4 => input.raw(node.start, node.end)?,
                 5 => "null".into(),
-                6 => {
-                    let raw = input.raw(node.start, node.end)?;
-                    number(serde_json::from_str::<f64>(&raw).map_err(err)?)
-                }
                 _ => return Err(NativeError::localized("Invalid node type", "节点类型无效")),
             };
             self.matches(context.label, &text)?

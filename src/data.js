@@ -55,7 +55,8 @@ export function* walkData(value, rootLabel = 'root', indexBase = 0, hidden, init
       const v = frame.value;
       const type = v !== null && typeof v === 'object' ? (Array.isArray(v) ? 'array' : 'object') : String(v);
       const rawText = frame.key + ' ' + type;
-      yield { path: frame.path, text: lowercase ? rawText.toLowerCase() : rawText };
+      yield { path: frame.path, text: lowercase ? rawText.toLowerCase() : rawText,
+        numericValue: typeof v === 'number' ? v : undefined };
       if (v === null || typeof v !== 'object') { stack.pop(); continue; }
       frame.keys = Array.isArray(v) ? null : Object.keys(v);
       frame.length = frame.keys ? frame.keys.length : v.length;
@@ -111,7 +112,7 @@ export async function searchData(value, query, { rootLabel, indexBase, hidden, h
   let count = 0;
   for (const item of walkData(value, rootLabel, indexBase, hidden, scopePath || [], false, hiddenExact)) {
     if (cancelled()) return null;
-    if (matcher.test(item.text)) {
+    if (matcher.test(item.text, item.numericValue)) {
       if (hits.length >= limit) return { hits, truncated: true };
       hits.push(item.path);
     }

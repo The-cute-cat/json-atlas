@@ -43,10 +43,13 @@ function nativeRegex(source) {
 
 export function compileSearch(query, { caseSensitive = false, wholeWord = false, regex = false } = {}) {
   if (query.length > 32768) throw new Error(t('搜索内容过长，请缩短后重试'));
+  const parsed = !regex && /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?$/i.test(query) ? Number(query) : NaN;
+  const numericQuery = Number.isFinite(parsed) ? parsed : undefined;
+  const matchesNumber = value => numericQuery !== undefined && value === numericQuery;
   if (!regex && !wholeWord) {
     const needle = caseSensitive ? query : query.toLowerCase();
-    return { test: text => (caseSensitive ? text : text.toLowerCase()).includes(needle),
-      nativePattern: caseSensitive ? escape(query) : null, caseSensitive };
+    return { test: (text, value) => matchesNumber(value) || (caseSensitive ? text : text.toLowerCase()).includes(needle),
+      nativePattern: caseSensitive ? escape(query) : null, caseSensitive, numericQuery };
   }
   let expression;
   try { expression = new RegExp(regex ? query : escape(query), caseSensitive ? 'u' : 'iu'); }
@@ -57,5 +60,5 @@ export function compileSearch(query, { caseSensitive = false, wholeWord = false,
     nativePattern = `\\b{start-half}(?:${nativePattern})\\b{end-half}`;
   }
   if(new TextEncoder().encode(nativePattern).length > 128 * 1024) throw new Error(t('正则展开后过长，请缩短表达式'));
-  return { test: text => expression.test(text), nativePattern, caseSensitive };
+  return { test: (text, value) => matchesNumber(value) || expression.test(text), nativePattern, caseSensitive, numericQuery };
 }
