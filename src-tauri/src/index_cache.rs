@@ -196,6 +196,9 @@ impl Session {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         if self.retained() {
+            if let Some(lease) = &self.lease {
+                let _ = lease.set_modified(SystemTime::now());
+            }
             return true;
         }
         self.lease.take();
@@ -400,6 +403,7 @@ pub(crate) fn open(
             {
                 if let Ok(mut doc) = restore(path, index.clone(), &stamp, &manifest) {
                     if let Ok(mut info) = doc.info(wrap, strict) {
+                        let _ = lease.set_modified(SystemTime::now());
                         info["verificationPending"] = serde_json::json!(!confirm);
                         doc.cache = Some(Session {
                             entry: Entry(entry.0.clone()),

@@ -404,6 +404,7 @@
             <div class="settings-row"><div><label class="s-label" for="optToolbarCollapsed">收起顶栏</label><div class="s-hint">收起文件信息、操作按钮和快速搜索。顶部标签页仍可直接切换。</div></div><label class="switch"><input type="checkbox" id="optToolbarCollapsed" /><span class="slider"></span></label></div>
             <div class="settings-row"><div><label class="s-label" for="optToolbarReveal">顶栏展开方式</label><div class="s-hint">顶栏收起后，可在阅读区顶缘停留，或点击顶部居中的小按钮展开。</div></div><select id="optToolbarReveal" disabled><option value="hover">顶缘感应</option><option value="button">居中按钮</option></select></div>
             <div class="settings-row"><div><label class="s-label" for="optToolbarHoverDelay">感应停留时间（秒）</label><div class="s-hint" id="toolbarHoverDelayHint">默认 2 秒。鼠标提前离开顶缘时取消展开。</div></div><input id="optToolbarHoverDelay" class="settings-number" type="number" min="0" max="10" step="0.1" value="2" aria-describedby="toolbarHoverDelayHint" disabled /></div>
+            <div class="settings-row"><div><label class="s-label" for="optToolbarCollapseDelay">顶栏收起延迟（秒）</label><div class="s-hint" id="toolbarCollapseDelayHint">鼠标离开顶栏后默认等待 0.5 秒，期间移回可取消收起。设为 0 立即收起。</div></div><input id="optToolbarCollapseDelay" class="settings-number" type="number" min="0" max="10" step="0.1" value="0.5" aria-describedby="toolbarCollapseDelayHint" disabled /></div>
           </section>
           <section class="settings-group">
             <h3 class="settings-group-title">文档视图</h3>
@@ -589,6 +590,16 @@
                 </div>
                 <div class="s-hint" id="indexCacheWaitHint" hidden>请等待当前文件加载和索引核验完成。</div>
               </div>
+            </div>
+            <div class="settings-row" id="indexIdleRow" hidden>
+              <div><label class="s-label" for="optIndexIdleDays">索引闲置天数</label>
+                <div class="s-hint">清理超过指定天数未使用的索引。保留文件栏中的文件和正在使用的索引。0 表示关闭。</div></div>
+              <input class="settings-number" id="optIndexIdleDays" type="number" min="0" max="3650" step="1" value="0" />
+            </div>
+            <div class="settings-row" id="indexBudgetRow" hidden>
+              <div><label class="s-label" for="optIndexBudgetMiB">索引磁盘预算（MiB）</label>
+                <div class="s-hint">超出预算时优先清理最久未使用的索引。受保护的索引可能使总量超过预算。0 表示关闭。</div></div>
+              <input class="settings-number" id="optIndexBudgetMiB" type="number" min="0" max="1048576" step="1" value="0" />
             </div>
             <div class="settings-row">
               <div>

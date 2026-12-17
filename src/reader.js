@@ -1144,6 +1144,7 @@ async function closeFiles(entries){
     doc.source?.dispose({forget:true});
   }
   docs = docs.filter(doc => !closingSet.has(doc));
+  scheduleIndexCleanup();
 
   if(!docs.length){
     withdrawView();
@@ -2204,6 +2205,7 @@ function scheduleIndexVerification(doc){
       try{
         if(!pending){
           await source.verifyIndex();
+          if(settings.indexBudgetMiB) scheduleIndexCleanup();
           return;
         }
         let valid = false;
@@ -3798,6 +3800,8 @@ let settings = {
   askSaveOnClose: false,
   lowMemoryMode: false,
   idleReleaseMinutes: 0,
+  indexIdleDays: 0,
+  indexBudgetMiB: 0,
   residentFileLimit: 0,
   restoreSession: true,      /* 刷新后恢复上次的阅读位置与展开状态（跟随 reopenLast 生效） */
   jsonlWrapArray: true,
@@ -3808,6 +3812,7 @@ let settings = {
   toolbarCollapsed: false,
   toolbarReveal: 'hover',
   toolbarHoverDelay: 2,
+  toolbarCollapseDelay: 0.5,
   contextMenu: normalizeContextMenu()
 };
 let template = null;
@@ -3822,6 +3827,8 @@ try{
 }catch(_){}
 settings.largeFileThresholdMiB = normalizeThreshold(settings.largeFileThresholdMiB);
 settings.idleReleaseMinutes = normalizeIdleRelease(settings.idleReleaseMinutes);
+settings.indexIdleDays = cleanupLimit(settings.indexIdleDays, 3650);
+settings.indexBudgetMiB = cleanupLimit(settings.indexBudgetMiB, 1048576);
 settings.residentFileLimit = normalizeResidentLimit(settings.residentFileLimit);
 settings.designLimitMiB = normalizeDesignLimit(settings.designLimitMiB);
 settings.indexRebuild = settings.indexRebuild === 'always' ? 'always' : 'smart';
@@ -3832,7 +3839,8 @@ settings.contextMenu = normalizeContextMenu(settings.contextMenu);
 settings.branchLineAction = normalizeBranchLineAction(settings.branchLineAction);
 settings.railStyle = normalizeRailStyle(settings.railStyle);
 settings.toolbarReveal = normalizeToolbarReveal(settings.toolbarReveal);
-settings.toolbarHoverDelay = normalizeToolbarHoverDelay(settings.toolbarHoverDelay);
+settings.toolbarHoverDelay = normalizeToolbarDelay(settings.toolbarHoverDelay, 2);
+settings.toolbarCollapseDelay = normalizeToolbarDelay(settings.toolbarCollapseDelay, 0.5);
 const applyTheme = watchTheme(document.documentElement, window.matchMedia?.('(prefers-color-scheme: dark)'), settings.theme,
   (resolved, preference) => updateWindowTheme(preference, resolved));
 function applyReadingTheme(){
@@ -4117,6 +4125,7 @@ const optRailStyle = document.getElementById('optRailStyle');
 const optToolbarCollapsed = document.getElementById('optToolbarCollapsed');
 const optToolbarReveal = document.getElementById('optToolbarReveal');
 const optToolbarHoverDelay = document.getElementById('optToolbarHoverDelay');
+const optToolbarCollapseDelay = document.getElementById('optToolbarCollapseDelay');
 const optBranchLineAction = document.getElementById('optBranchLineAction');
 const optLegacyTreeLayout = document.getElementById('optLegacyTreeLayout');
 const optLargeFileThreshold = document.getElementById('optLargeFileThreshold');
@@ -4162,6 +4171,8 @@ optAskSaveOnClose.addEventListener('change', () => {
 });
 const optLowMemoryMode = document.getElementById('optLowMemoryMode');
 const optIdleRelease = document.getElementById('optIdleRelease');
+const optIndexIdleDays = document.getElementById('optIndexIdleDays');
+const optIndexBudgetMiB = document.getElementById('optIndexBudgetMiB');
 const optResidentFileLimit = document.getElementById('optResidentFileLimit');
 const releaseBackgroundFiles = document.getElementById('releaseBackgroundFiles');
 const optRestoreSession = document.getElementById('optRestoreSession');
@@ -4544,6 +4555,36 @@ function cacheCanMaintain(){
   return !cacheMaintenance && !pickingCacheFolder && !fileLoads.length && !docs.some(doc => doc.indexRebuild);
 }
 
+function cleanupLimit(value, max){
+  return Number.isInteger(value) && value > 0 && value <= max ? value : 0;
+}
+
+let indexCleanupTimer;
+function scheduleIndexCleanup(delay = 2000){
+  clearTimeout(indexCleanupTimer);
+  if(!desktop || previewHost || (!settings.indexIdleDays && !settings.indexBudgetMiB)) return;
+  indexCleanupTimer = setTimeout(runIndexCleanup, delay);
+}
+
+async function runIndexCleanup(){
+  indexCleanupTimer = undefined;
+  if(!cacheCanMaintain() || cacheDialog.open || settingsMask.classList.contains('open')){
+    scheduleIndexCleanup(60000);
+    return;
+  }
+  const policy = {idleDays:settings.indexIdleDays, budgetMib:settings.indexBudgetMiB};
+  let delay = 3600000;
+  try{
+    const paths = docs.map(doc => doc.path).filter(Boolean);
+    const result = await maintainIndexCache('prune', paths, null, policy);
+    if(result.busy) delay = 60000;
+  }catch(error){
+    console.error(error);
+  }finally{
+    if(indexCleanupTimer === undefined) scheduleIndexCleanup(delay);
+  }
+}
+
 function promptCacheMaintenance(choice){
   if(!cacheCanMaintain()) return;
   cacheMaintenanceChoice = choice;
@@ -4667,6 +4708,8 @@ function refreshMemoryStats(){
     : doc && !doc.unloaded && !doc.indexLoadError ? t(' · 内存解析') : '';
   document.getElementById('activeFileResourceStatus').textContent = fileInfo + mode;
   document.getElementById('nativeResourceRow').hidden = !desktop;
+  document.getElementById('indexIdleRow').hidden = !desktop;
+  document.getElementById('indexBudgetRow').hidden = !desktop;
   if(desktop && !cacheMaintenance) refreshNativeResourceStats();
   cleanCacheButton.disabled = moveCacheButton.disabled = !cacheCanMaintain();
   document.getElementById('indexCacheWaitHint').hidden = !fileLoads.length && !docs.some(doc => doc.indexRebuild);
@@ -4737,6 +4780,8 @@ function openSettings(){
   optAskSaveOnClose.checked = settings.askSaveOnClose;
   optLowMemoryMode.checked = settings.lowMemoryMode;
   optIdleRelease.value = String(settings.idleReleaseMinutes);
+  optIndexIdleDays.value = String(settings.indexIdleDays);
+  optIndexBudgetMiB.value = String(settings.indexBudgetMiB);
   optResidentFileLimit.value = String(settings.residentFileLimit);
   optSettingsJsonlArray.checked = settings.jsonlWrapArray !== false;
   optStrictJsonl.checked = !!settings.strictJsonl;
@@ -4795,6 +4840,7 @@ function flushReadingSettings(){
   if(designLimitChanged) syncEditing();
   if(changed('residentFileLimit') && enforceResidentLimit()) renderRail();
   if(changed('idleReleaseMinutes') || changed('residentFileLimit')) scheduleMemoryRelease();
+  if(changed('indexIdleDays') || changed('indexBudgetMiB')) scheduleIndexCleanup();
 
   const measureValues = changed('limitValueHeight') || (settings.limitValueHeight && changed('valueMaxLines'));
   if(changed('legacyTreeLayout')) applyTreeLayout(!measureValues);
@@ -4896,11 +4942,21 @@ function normalizeToolbarReveal(value){
   return value === 'button' ? 'button' : 'hover';
 }
 
-function normalizeToolbarHoverDelay(value){
-  return Number.isFinite(value) ? Math.round(clamp(value,0,10) * 10) / 10 : 2;
+function normalizeToolbarDelay(value, fallback){
+  return Number.isFinite(value) ? Math.round(clamp(value,0,10) * 10) / 10 : fallback;
 }
 
-let toolbarPinned = false, toolbarHoverTimer;
+let toolbarPinned = false, toolbarHoverTimer, toolbarCollapseTimer;
+function cancelToolbarCollapse(){
+  clearTimeout(toolbarCollapseTimer);
+  toolbarCollapseTimer = undefined;
+}
+function scheduleToolbarCollapse(){
+  if(toolbarDock.dataset.reveal !== 'hover' || toolbarPinned || toolbarDock.dataset.open !== 'true') return;
+  cancelToolbarCollapse();
+  if(!settings.toolbarCollapseDelay) return setToolbarOpen(false);
+  toolbarCollapseTimer = setTimeout(() => setToolbarOpen(false), settings.toolbarCollapseDelay * 1000);
+}
 function cancelToolbarHover(){
   clearTimeout(toolbarHoverTimer);
   toolbarHoverTimer = undefined;
@@ -4912,6 +4968,7 @@ function clearToolbarHoverHint(){
 
 function setToolbarOpen(open){
   cancelToolbarHover();
+  cancelToolbarCollapse();
   if(open) clearToolbarHoverHint();
   toolbarDock.dataset.open = String(open);
   toolbarSlide.inert = !open;
@@ -4935,6 +4992,8 @@ function syncToolbarSettings(){
   optToolbarReveal.disabled = !settings.toolbarCollapsed;
   optToolbarHoverDelay.value = String(settings.toolbarHoverDelay);
   optToolbarHoverDelay.disabled = !settings.toolbarCollapsed || settings.toolbarReveal !== 'hover';
+  optToolbarCollapseDelay.value = String(settings.toolbarCollapseDelay);
+  optToolbarCollapseDelay.disabled = optToolbarHoverDelay.disabled;
 }
 
 function scheduleToolbarHover(event){
@@ -4969,16 +5028,16 @@ toolbarRevealBtn.addEventListener('click', event => {
   toolbarPinned = toolbarDock.dataset.open === 'false';
   setToolbarOpen(toolbarPinned);
 });
+toolbarDock.addEventListener('pointerenter', cancelToolbarCollapse);
+toolbarDock.addEventListener('focusin', cancelToolbarCollapse);
 toolbarDock.addEventListener('pointerleave', () => {
   cancelToolbarHover();
-  if(toolbarDock.dataset.reveal !== 'hover' || toolbarPinned) return;
   const focused = document.activeElement;
   if(focused?.matches(':focus-visible') && toolbarDock.contains(focused)) return;
-  setToolbarOpen(false);
+  scheduleToolbarCollapse();
 });
 toolbarDock.addEventListener('focusout', event => {
-  if(toolbarDock.dataset.reveal === 'hover' && !toolbarPinned &&
-    !toolbarDock.contains(event.relatedTarget) && !toolbarDock.matches(':hover')) setToolbarOpen(false);
+  if(!toolbarDock.contains(event.relatedTarget) && !toolbarDock.matches(':hover')) scheduleToolbarCollapse();
 });
 toolbarDock.addEventListener('keydown', event => {
   if(event.key !== 'Escape' || toolbarRevealBtn.hidden || toolbarDock.dataset.open === 'false') return;
@@ -5044,9 +5103,15 @@ optToolbarReveal.addEventListener('change', () => {
   saveSettings();
 });
 optToolbarHoverDelay.addEventListener('change', () => {
-  settings.toolbarHoverDelay = normalizeToolbarHoverDelay(optToolbarHoverDelay.valueAsNumber);
+  settings.toolbarHoverDelay = normalizeToolbarDelay(optToolbarHoverDelay.valueAsNumber, 2);
   syncToolbarSettings();
   cancelToolbarHover();
+  saveSettings();
+});
+optToolbarCollapseDelay.addEventListener('change', () => {
+  settings.toolbarCollapseDelay = normalizeToolbarDelay(optToolbarCollapseDelay.valueAsNumber, 0.5);
+  syncToolbarSettings();
+  if(toolbarCollapseTimer !== undefined) scheduleToolbarCollapse();
   saveSettings();
 });
 
@@ -5070,6 +5135,13 @@ optResidentFileLimit.addEventListener('change', () => {
 optIdleRelease.addEventListener('change', () => {
   changeReadingSetting('idleReleaseMinutes', normalizeIdleRelease(optIdleRelease.value));
 });
+for(const [control, key, max] of [[optIndexIdleDays, 'indexIdleDays', 3650], [optIndexBudgetMiB, 'indexBudgetMiB', 1048576]]){
+  control.addEventListener('change', () => {
+    const value = cleanupLimit(control.valueAsNumber, max);
+    control.value = String(value);
+    changeReadingSetting(key, value);
+  });
+}
 optRestoreSession.addEventListener('change', () => {
   changeReadingSetting('restoreSession', optRestoreSession.checked);
 });
@@ -5240,6 +5312,8 @@ settingsImportInput.addEventListener('change', () => {
         askSaveOnClose: s.askSaveOnClose === true,
         lowMemoryMode: s.lowMemoryMode === true,
         idleReleaseMinutes: normalizeIdleRelease(s.idleReleaseMinutes),
+        indexIdleDays: cleanupLimit(s.indexIdleDays, 3650),
+        indexBudgetMiB: cleanupLimit(s.indexBudgetMiB, 1048576),
         residentFileLimit: normalizeResidentLimit(s.residentFileLimit),
         restoreSession: s.restoreSession === undefined ? true : !!s.restoreSession,
         jsonlWrapArray: s.jsonlWrapArray === undefined ? true : !!s.jsonlWrapArray,
@@ -5249,7 +5323,8 @@ settingsImportInput.addEventListener('change', () => {
         railStyle: normalizeRailStyle(s.railStyle),
         toolbarCollapsed: s.toolbarCollapsed === true,
         toolbarReveal: normalizeToolbarReveal(s.toolbarReveal),
-        toolbarHoverDelay: normalizeToolbarHoverDelay(s.toolbarHoverDelay),
+        toolbarHoverDelay: normalizeToolbarDelay(s.toolbarHoverDelay, 2),
+        toolbarCollapseDelay: normalizeToolbarDelay(s.toolbarCollapseDelay, 0.5),
         contextMenu: normalizeContextMenu(s.contextMenu)
       };
 
@@ -7810,4 +7885,5 @@ function runMenuAction(action){
     for(const doc of docs) if(doc !== current) scheduleIndexVerification(doc);
   }
   if(desktop) writeFileActivity();
+  scheduleIndexCleanup();
 })().catch(error => showToast(t('启动失败：') + error));

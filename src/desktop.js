@@ -38,8 +38,8 @@ function invokeDocument(command, args) {
 export const readNativeFile = (path, maxBytes) => invokeDocument('read_document', { path, maxBytes });
 export const readResourceUsage = () => invokeDocument('resource_usage');
 export const selectIndexCacheParent = () => invokeDocument('select_index_cache_parent');
-export const maintainIndexCache = (action, paths = [], destination = null) =>
-  invokeDocument('maintain_index_cache', { action, paths, destination });
+export const maintainIndexCache = (action, paths = [], destination = null, policy = null) =>
+  invokeDocument('maintain_index_cache', { action, paths, destination, policy });
 export const selectNativeFiles = () => invokeDocument('select_documents');
 export const restartApplication = () => invoke('restart_application');
 export const linuxUpdateAssets = version => invoke('linux_update_assets', { version });

@@ -1,7 +1,7 @@
 use crate::{documents, native_error::NativeError};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
@@ -167,8 +167,8 @@ fn remove_files(root: &Path, files: &[PathBuf]) -> usize {
     failed
 }
 
-pub(crate) fn clean(root: &Path, listed: &[String], active_indexes: &[PathBuf]) -> Result<usize> {
-    let keys: HashSet<_> = listed
+fn listed_keys(listed: &[String]) -> Result<HashSet<String>> {
+    listed
         .iter()
         .map(|path| {
             documents::validate_local_path(path)?;
@@ -190,7 +190,76 @@ pub(crate) fn clean(root: &Path, listed: &[String], active_indexes: &[PathBuf]) 
             };
             Ok(source_key(&canonical))
         })
-        .collect::<Result<_>>()?;
+        .collect()
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CleanupPolicy {
+    idle_days: u32,
+    budget_mib: u32,
+}
+
+pub(crate) fn prune(root: &Path, listed: &[String], policy: CleanupPolicy) -> Result<usize> {
+    if policy.idle_days == 0 && policy.budget_mib == 0 {
+        return Ok(0);
+    }
+    let keys = listed_keys(listed)?;
+    let budget = u64::from(policy.budget_mib) * 1024 * 1024;
+    let idle_seconds = u64::from(policy.idle_days) * 86400;
+    let now = SystemTime::now();
+    let mut total = 0u64;
+    let mut groups = HashMap::new();
+    for path in index_files(root)? {
+        let dir = path.parent().expect("cache file has a parent");
+        let meta = fs::metadata(&path).map_err(error)?;
+        total = total.saturating_add(meta.len());
+        if dir != root && !keys.contains(dir.file_name().unwrap().to_string_lossy().as_ref()) {
+            let (last_used, bytes, files) = groups
+                .entry(dir.to_owned())
+                .or_insert_with(|| (UNIX_EPOCH, 0u64, Vec::new()));
+            *bytes = bytes.saturating_add(meta.len());
+            *last_used = (*last_used).max(meta.modified().map_err(error)?);
+            files.push(path);
+        }
+    }
+    let mut candidates: Vec<_> = groups.into_values().collect();
+    candidates.sort_by_key(|entry| entry.0);
+    let mut removed = 0;
+    for (last_used, bytes, files) in candidates {
+        let expired = idle_seconds > 0
+            && now.duration_since(last_used).unwrap_or_default().as_secs() >= idle_seconds;
+        if !expired && (budget == 0 || total <= budget) {
+            break;
+        }
+        // Another instance may be reading, building, or verifying this source.
+        let Ok(leases) = lock_leases(&files) else {
+            continue;
+        };
+        if leases.is_empty()
+            || leases.iter().any(|lease| {
+                lease
+                    .metadata()
+                    .and_then(|meta| meta.modified())
+                    .map_or(true, |time| time > last_used)
+            })
+        {
+            continue;
+        }
+        if remove_files(root, &files) != 0 {
+            return Err(NativeError::localized(
+                "Index cleanup was incomplete",
+                "部分索引未能清理",
+            ));
+        }
+        total = total.saturating_sub(bytes);
+        removed += files.len();
+    }
+    Ok(removed)
+}
+
+pub(crate) fn clean(root: &Path, listed: &[String], active_indexes: &[PathBuf]) -> Result<usize> {
+    let keys = listed_keys(listed)?;
     let active: HashSet<_> = active_indexes
         .iter()
         .filter_map(|path| path.file_stem())
@@ -270,6 +339,14 @@ pub(crate) fn migrate(root: &Path, parent: &str, config: &Path) -> Result<(PathB
                     ));
                 }
             }
+            output
+                .set_modified(
+                    fs::metadata(source)
+                        .map_err(error)?
+                        .modified()
+                        .map_err(error)?,
+                )
+                .map_err(error)?;
             output.sync_all().map_err(error)?;
         }
         let after: HashSet<_> = index_files(root)?.into_iter().collect();
@@ -318,6 +395,58 @@ mod tests {
         fs::write(dir.join("123-456-fixture.idx"), "index").unwrap();
         fs::write(dir.join("123-456-fixture.lease"), []).unwrap();
         dir
+    }
+
+    #[test]
+    fn automatic_cleanup_respects_age_budget_and_leases() {
+        let base = fixture();
+        let root = base.join("indexes");
+        let make = |name: &str, days: u64| {
+            let source = base.join(name);
+            fs::write(&source, "[]").unwrap();
+            let dir = generation(&root, &source);
+            let time = SystemTime::now() - std::time::Duration::from_secs(days * 86400);
+            for entry in fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                let file = File::options().write(true).open(&path).unwrap();
+                if path.extension().unwrap() == "idx" {
+                    file.set_len(300_000).unwrap();
+                }
+                file.set_modified(time).unwrap();
+            }
+            dir
+        };
+        let listed = make("listed.json", 60);
+        let busy = make("busy.json", 45);
+        let lease = File::open(busy.join("123-456-fixture.lease")).unwrap();
+        lease.lock_shared().unwrap();
+        let old = make("old.json", 31);
+        let older = make("older.json", 15);
+        let recent = make("recent.json", 1);
+        let paths = [base.join("listed.json").to_string_lossy().into_owned()];
+        let run = |idle_days, budget_mib| {
+            prune(
+                &root,
+                &paths,
+                CleanupPolicy {
+                    idle_days,
+                    budget_mib,
+                },
+            )
+            .unwrap()
+        };
+        assert_eq!(run(0, 0), 0);
+        assert_eq!(run(30, 0), 3);
+        assert!(!old.exists());
+        assert!(older.exists());
+        assert_eq!(run(0, 1), 3);
+        assert!(!older.exists());
+        assert!(recent.exists() && listed.exists() && busy.exists());
+        assert!(base.join("old.json").exists());
+        drop(lease);
+        assert_eq!(run(30, 1), 3);
+        assert!(!busy.exists());
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

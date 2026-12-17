@@ -21,6 +21,12 @@ The first open scans the file and creates an index in the app's local cache. Wai
 
 Under **Performance and memory → Large-file index rebuild**, **Smart rebuild** can reuse a saved index across restarts and verify it against the file in the background. The app rebuilds when the file size changes, the saved hash is missing, or verification finds a mismatch. Select **Always rebuild** to scan the source each time you open it.
 
+## Manage disk indexes
+
+In **Performance and memory**, set **Index idle days**, **Index disk budget (MiB)**, or both. Each defaults to 0 (off). The desktop app checks after startup, after you change the limits or close tabs, and hourly while running. When a disk budget is set, it also checks after building an index.
+
+Cleanup removes expired indexes first, then the least recently used indexes until the cache fits the budget. Files in the file bar (including unloaded tabs) and indexes in use stay protected, so the cache may exceed the budget. Opening a file whose index was removed rebuilds it from the original document.
+
 ## Browse and search
 
 - Expand a branch to load up to 100 entries at a time. Use its paging controls to reach later entries.

@@ -56,13 +56,28 @@ async fn maintain_index_cache(
     action: String,
     paths: Vec<String>,
     destination: Option<String>,
+    policy: Option<cache_directory::CleanupPolicy>,
 ) -> Result<serde_json::Value, NativeError> {
-    let _guard = gate.0.write().await;
+    let _guard = if action == "prune" {
+        let Ok(guard) = gate.0.try_write() else {
+            return Ok(serde_json::json!({"busy":true}));
+        };
+        guard
+    } else {
+        gate.0.write().await
+    };
     let (config, default) = cache_paths(&app)?;
     let active = state.open_index_paths()?;
     tauri::async_runtime::spawn_blocking(move || {
         let dir = cache_directory::location(&config, &default)?;
         match action.as_str() {
+            "prune" => {
+                let mut listed = paths;
+                listed.extend(active.iter().map(|(path, _)| path.to_string_lossy().into_owned()));
+                let policy = policy.ok_or_else(|| NativeError::localized("Missing cleanup policy", "缺少清理设置"))?;
+                let removed = cache_directory::prune(&dir, &listed, policy)?;
+                Ok(serde_json::json!({"removed":removed}))
+            }
             "clean" => {
                 let mut listed = paths;
                 listed.extend(active.iter().map(|(path, _)| path.to_string_lossy().into_owned()));

@@ -1082,6 +1082,44 @@ test('index cache maintenance protects listed paths and publishes the new locati
   assert.equal(api.state().doc, current);
 });
 
+test('desktop index cleanup applies saved limits after settings close and protects unloaded tabs', async () => {
+  const calls = [];
+  const timers = new Map();
+  const {api, elements, storage} = reader(new Map(), {
+    desktop:true, updateDocumentMenu(){}, guardEditedClose:async()=>{},
+    readResourceUsage:async()=>({}),
+    setTimeout(callback, delay){
+      timers.set(callback, delay);
+      return callback;
+    },
+    clearTimeout(callback){ timers.delete(callback); },
+    async maintainIndexCache(action, paths, destination, policy){
+      calls.push({action, paths:Array.from(paths), ...policy});
+      return {removed:0};
+    }
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  const doc = api.buildDoc('{}', 'saved.json', 2);
+  doc.path = 'D:/saved.json';
+  doc.unloaded = 'idle';
+  api.add(doc);
+  elements.get('settingsBtn').click();
+  elements.get('settingsNav6').click();
+  for(const [id, value] of [['optIndexIdleDays', 7], ['optIndexBudgetMiB', 512]]){
+    const input = elements.get(id);
+    assert.equal(input.value, '0');
+    input.valueAsNumber = value;
+    input.listeners.get('change')();
+  }
+  assert.equal(calls.length, 0);
+  elements.get('settingsClose').click();
+  const cleanup = [...timers].find(([, delay]) => delay === 2000);
+  await cleanup[0]();
+  assert.deepEqual(calls, [{action:'prune', paths:['D:/saved.json'], idleDays:7, budgetMib:512}]);
+  assert.equal(JSON.parse(storage.get('json-atlas_settings_v1')).indexBudgetMiB, 512);
+  assert([...timers.values()].includes(3600000));
+});
+
 test('resident limit releases least recently read tabs and allows protected files over the limit', () => {
   const {api,elements,keyListeners,storage} = reader();
   const [old,recent,dirty,current] = ['old','recent','dirty','current']
@@ -3595,6 +3633,19 @@ test('top tabs reuse open file rows and toolbar preferences restore on restart',
   assert(hover);
   hover.callback();
   assert.equal(isOpen(), true);
+  assert.equal(elements.get('optToolbarCollapseDelay').value, '0.5');
+  dock.listeners.get('pointerleave')();
+  assert.equal(isOpen(), true);
+  const collapse = [...hoverTimers.values()].find(timer => timer.delay === 500);
+  assert(collapse);
+  dock.listeners.get('pointerenter')();
+  assert(![...hoverTimers.values()].includes(collapse));
+  set('optToolbarCollapseDelay', 'valueAsNumber', 0.8);
+  assert.equal(JSON.parse(storage.get('json-atlas_settings_v1')).toolbarCollapseDelay, 0.8);
+  dock.listeners.get('pointerleave')();
+  assert.equal(isOpen(), true);
+  [...hoverTimers.values()].find(timer => timer.delay === 800).callback();
+  assert.equal(isOpen(), false);
   set('optToolbarCollapsed', 'checked', false);
   assert.equal(reveal.hidden, true);
   assert.equal(isOpen(), true);
