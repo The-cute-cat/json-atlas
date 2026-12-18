@@ -167,6 +167,19 @@ async fn indexed_document(
         )?;
         return Ok(json!(null));
     }
+    if op == "extend" {
+        let job = state.begin_search(&id, "lazy-page")?;
+        return tauri::async_runtime::spawn_blocking(move || {
+            let mut doc = job.doc.lock().map_err(|e| e.to_string())?;
+            doc.extend_lazy(
+                args["count"].as_u64().unwrap_or(0),
+                args["strict"].as_bool().unwrap_or(false),
+                &job.cancel,
+            )
+        })
+        .await
+        .map_err(NativeError::from_display)?;
+    }
     if op == "search" {
         let options: indexed::native_search::Options =
             serde_json::from_value(args).map_err(|e| e.to_string())?;
@@ -229,6 +242,18 @@ async fn indexed_document(
                 .as_nanos();
             let last_progress = Cell::new(None);
             let total_bytes = std::fs::metadata(&path).ok().map(|metadata| metadata.len());
+            if let Some(count) = args["lazyPage"].as_u64() {
+                let generation = format!("{}-{stamp}-{id_for_job}", std::process::id());
+                return indexed::cache::open_lazy(
+                    &path,
+                    &dir,
+                    &generation,
+                    count,
+                    strict,
+                    reuse,
+                    &job_cancel,
+                );
+            }
             indexed::cache::open(
                 &path,
                 &dir,

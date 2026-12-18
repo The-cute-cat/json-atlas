@@ -143,7 +143,8 @@ First click a node in the tree, then enable `≡` to search only that node and i
 
 Open **View → Settings… → Performance and memory → Large-file threshold** (default 64 MB). The desktop app indexes larger files on disk and can reuse a saved index after restart. See the [large-file guide](docs/guides/large-files.md) for threshold options, index reuse, and memory settings.
 
-- **Paged expansion.** In-memory branches with more than 3,000 children and indexed branches show up to 100 items per page; other in-memory branches open in a single page. Bulk expansion pauses at around 5,000 displayed nodes; trim distant nodes or collapse branches to continue.
+- **Paged expansion.** Choose 1–1,000 items per page (default 100) for indexed branches and in-memory branches with more than 3,000 children. Other in-memory branches open in one page. Bulk expansion pauses at around 5,000 displayed nodes.
+- **Lazy loading.** Under **Performance and memory**, choose **Lazy loading** to start with one page of a large file. Use **Index navigation** to continue scanning, revisit pages, or build a full index. Search covers only the current page in lazy mode.
 - **Viewport-aware rendering:** large in-memory trees defer layout and painting for off-screen nodes; indexed trees replace distant leaf cards with same-size placeholders and restore them as you pan back or select a search result.
 - The indexed page cache has a fixed budget and prioritizes displayed pages; changing the query or closing the document cancels background search.
 - Long fields show a preview; a single full-text read or copy is capped at 8 MiB (search is not subject to this limit).

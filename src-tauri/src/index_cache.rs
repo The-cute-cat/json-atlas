@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -45,6 +45,8 @@ struct IndexFiles {
 
 #[derive(Serialize, Deserialize)]
 struct Manifest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cursor: Option<Checkpoint>,
     format: u32,
     generation: String,
     stamp: Stamp,
@@ -67,7 +69,7 @@ impl Entry {
     fn read(&self) -> Option<Manifest> {
         // Manifest size stays small even for very large sources.
         let data = File::open(self.manifest()).ok()?;
-        let manifest: Manifest = serde_json::from_reader(data.take(16 * 1024)).ok()?;
+        let manifest: Manifest = serde_json::from_reader(data.take(64 * 1024)).ok()?;
         (manifest.format == FORMAT && valid_generation(&manifest.generation)).then_some(manifest)
     }
     fn discard(&self, generation: &str) -> bool {
@@ -353,6 +355,197 @@ pub(crate) struct Options {
     pub verify_first: bool,
 }
 
+#[derive(Serialize, Deserialize)]
+struct Checkpoint {
+    stack: Vec<(u64, super::Node)>,
+    pos: u64,
+    nodes: u64,
+    done: bool,
+    kind: u64,
+}
+
+pub(super) fn hash_range(
+    path: &Path,
+    from: u64,
+    to: u64,
+    mut digest: Sha256,
+    cancel: &AtomicBool,
+) -> Result<Sha256> {
+    let mut file = File::open(path).map_err(err)?;
+    file.seek(SeekFrom::Start(from)).map_err(err)?;
+    let mut buf = vec![0; 64 * 1024];
+    let mut left = to - from;
+    while left > 0 {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(NativeError::localized("Cancelled", "已取消"));
+        }
+        let size = left.min(buf.len() as u64) as usize;
+        file.read_exact(&mut buf[..size]).map_err(err)?;
+        digest.update(&buf[..size]);
+        left -= size as u64;
+    }
+    Ok(digest)
+}
+
+// A resumed generation is mutable. Require exclusive ownership before appending.
+fn resume_lazy(entry: &Entry, path: &str, strict: bool, cancel: &AtomicBool) -> Option<Indexed> {
+    let m = entry.read()?;
+    let c = m.cursor?;
+    let source = File::open(path).ok()?;
+    if c.stack.len() > 128
+        || c.nodes > m.stamp.size.saturating_add(1)
+        || c.nodes > u64::MAX / 48
+        || c.stack.iter().any(|(id, n)| {
+            *id == 0
+                || *id >= c.nodes
+                || n.count == 0
+                || n.count > c.nodes
+                || !matches!(n.kind, 1 | 2)
+        })
+        || (!c.stack.is_empty() && (c.done || m.counts[0] == 0 || m.jsonl))
+        || Stamp::file(&source).ok()? != m.stamp
+        || c.pos > m.stamp.size
+        || !matches!(c.kind, 1 | 2)
+        || c.nodes <= m.counts[0]
+        || (strict && (m.counts[1] > 0 || m.counts[2] > 0))
+    {
+        return None;
+    }
+    let index = entry.index(&m.generation);
+    let writable = |p: &Path, len: u64| {
+        let meta = fs::symlink_metadata(p).ok()?;
+        if !meta.is_file() || crate::cache_directory::is_redirected(&meta) || meta.len() != len {
+            return None;
+        }
+        OpenOptions::new().read(true).write(true).open(p).ok()
+    };
+    let lease = writable(&index.with_extension("lease"), 0)?;
+    lease.try_lock().ok()?;
+    let digest = hash_range(Path::new(path), 0, c.pos, Sha256::new(), cancel).ok()?;
+    if <[u8; 32]>::from(digest.clone().finalize()) != m.hash {
+        return None;
+    }
+    let ids = writable(&index.with_extension("nodes"), m.counts[0].checked_mul(8)?)?;
+    let file = writable(&index, m.files.index)?;
+    let mut doc = Indexed::from_files(path, index, source, file).ok()?;
+    doc.owned = false;
+    if let Some(len) = m.files.children {
+        doc.children = Some(writable(&doc.children_path, len)?);
+    }
+    if let Some(len) = m.files.branches {
+        doc.branches = Some(writable(&doc.branches_path, len)?);
+    }
+    if let Some(len) = m.files.keys {
+        doc.keys = Some(writable(&doc.keys_path, len)?);
+    }
+    doc.key_state = m.files.key_state;
+    doc.branch_count = m.files.branch_count;
+    [doc.records, doc.bad, doc.comments] = m.counts;
+    if m.jsonl {
+        doc.kind = "jsonl".into();
+    }
+    doc.lazy = Some(super::lazy::Cursor {
+        stack: c.stack,
+        ids,
+        pos: c.pos,
+        nodes: c.nodes,
+        done: c.done,
+        kind: c.kind,
+        digest,
+    });
+    doc.cache = Some(Session {
+        entry: Entry(entry.0.clone()),
+        generation: m.generation,
+        reusable: true,
+        expected: None,
+        confirmed: false,
+        cancel: Arc::new(AtomicBool::new(false)),
+        lease: Some(lease),
+    });
+    doc.owned = true;
+    Some(doc)
+}
+
+pub(super) fn save_lazy(doc: &Indexed) -> Result<()> {
+    let Some(session) = doc.cache.as_ref().filter(|s| s.reusable) else {
+        return Ok(());
+    };
+    let c = doc.lazy.as_ref().unwrap();
+    let manifest = Manifest {
+        format: FORMAT,
+        generation: session.generation.clone(),
+        stamp: Stamp {
+            size: doc.size,
+            modified: doc.modified,
+        },
+        hash: c.digest.clone().finalize().into(),
+        counts: [doc.records, doc.bad, doc.comments],
+        jsonl: doc.kind == "jsonl",
+        long: None,
+        files: IndexFiles::collect(doc, &mut Vec::new())?,
+        cursor: Some(Checkpoint {
+            stack: c.stack.clone(),
+            pos: c.pos,
+            nodes: c.nodes,
+            done: c.done,
+            kind: c.kind,
+        }),
+    };
+    let _guard = MANIFEST_LOCK.lock().map_err(err)?;
+    publish_manifest(session, &manifest)
+}
+
+pub(crate) fn open_lazy(
+    path: &str,
+    dir: &Path,
+    generation: &str,
+    count: u64,
+    strict: bool,
+    reuse: bool,
+    cancel: &AtomicBool,
+) -> Result<(Indexed, serde_json::Value)> {
+    let retained = reuse
+        .then(|| fs::canonicalize(path).ok())
+        .flatten()
+        .and_then(|canonical| {
+            let location = dir
+                .join("reopen-v1")
+                .join(crate::cache_directory::lazy_key(&canonical));
+            fs::create_dir_all(&location).ok()?;
+            Some(Entry(location))
+        });
+    let reusable = retained.is_some();
+    let entry = retained.unwrap_or_else(|| Entry(dir.to_owned()));
+    if reusable {
+        entry.clean_abandoned(true);
+        if let Some(mut doc) = resume_lazy(&entry, path, strict, cancel) {
+            if !doc.lazy.as_ref().unwrap().done
+                && doc.lazy.as_ref().unwrap().stack.is_empty()
+                && doc.records < count
+            {
+                doc.extend_lazy(count - doc.records, strict, cancel)?;
+            }
+            let info = doc.info(true, strict)?;
+            return Ok((doc, info));
+        }
+    }
+    let lease = entry.lease(generation)?;
+    let index = entry.index(generation);
+    let session = Session {
+        entry,
+        generation: generation.to_owned(),
+        reusable,
+        expected: None,
+        confirmed: false,
+        cancel: Arc::new(AtomicBool::new(false)),
+        lease: Some(lease),
+    };
+    let (mut doc, info) = Indexed::open_lazy(path, index, count, strict, cancel)?;
+    doc.cache = Some(session);
+    let _ = save_lazy(&doc);
+    Ok((doc, info))
+}
+
 pub(crate) fn open(
     path: &str,
     dir: &Path,
@@ -378,7 +571,7 @@ pub(crate) fn open(
     };
     if let Some(entry) = entry.as_ref() {
         entry.clean_abandoned(true);
-        if let Some(manifest) = entry.read() {
+        if let Some(manifest) = entry.read().filter(|m| m.cursor.is_none()) {
             let mut source = File::open(path).map_err(err)?;
             Indexed::check_source_prefix(&mut source)?;
             let stamp = Stamp::file(&source)?;
@@ -460,11 +653,15 @@ pub(crate) fn verify(doc: &Mutex<Indexed>) -> Result<bool> {
     // Keep the document lock available for pagination and search while hashing.
     let (path, mut manifest, expected, confirmed, cancel, sync) = {
         let doc = doc.lock().map_err(err)?;
+        if doc.lazy.is_some() {
+            return Ok(true);
+        }
         let Some(session) = doc.cache.as_ref().filter(|session| session.reusable) else {
             return Ok(true);
         };
         let mut sync = Vec::new();
         let manifest = Manifest {
+            cursor: None,
             format: FORMAT,
             generation: session.generation.clone(),
             stamp: Stamp {
@@ -544,6 +741,10 @@ pub(crate) fn verify(doc: &Mutex<Indexed>) -> Result<bool> {
     if confirmed && !session.retained() {
         return Ok(true);
     }
+    publish_manifest(session, &manifest).map(|()| true)
+}
+
+fn publish_manifest(session: &Session, manifest: &Manifest) -> Result<()> {
     let temporary = session.entry.0.join(format!("{}.tmp", session.generation));
     let publish = (|| {
         let mut file = OpenOptions::new()
@@ -559,7 +760,7 @@ pub(crate) fn verify(doc: &Mutex<Indexed>) -> Result<bool> {
         Ok(())
     })();
     let _ = fs::remove_file(temporary);
-    publish.map(|()| true)
+    publish
 }
 
 #[cfg(test)]
@@ -617,6 +818,80 @@ mod tests {
         }
     }
 
+    #[test]
+    fn nested_lazy_array_pauses_inside_an_object_and_resumes() {
+        let rows = (0..205)
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let f = Fixture::new(
+            "json",
+            &format!(r#"{{"meta":1,"body":{{"data":[{rows}],"ok":true}},"tail":3}}"#),
+        );
+        let cancel = AtomicBool::new(false);
+        let open = |name: &str| {
+            open_lazy(
+                f.path.to_str().unwrap(),
+                &f.dir,
+                &format!("123-456-{name}"),
+                100,
+                false,
+                true,
+                &cancel,
+            )
+            .unwrap()
+        };
+        let (mut doc, info) = open("one");
+        assert_eq!(
+            info["lazy"]["pending"],
+            json!({"path":["body","data"],"count":100})
+        );
+        assert!(doc.text(&[json!("body")], true).is_err());
+        drop(doc);
+        let (mut doc, _) = open("two");
+        let info = doc.extend_lazy(100, false, &cancel).unwrap();
+        assert_eq!(info["lazy"]["pending"]["count"], 200);
+        let path = [json!("body"), json!("data"), json!(199)];
+        assert_eq!(doc.text(&path, true).unwrap(), "199");
+        doc.extend_lazy(100, false, &cancel).unwrap();
+        assert_eq!(doc.text(&path, true).unwrap(), "199");
+        assert_eq!(
+            doc.text(&[json!("body"), json!("ok")], true).unwrap(),
+            "true"
+        );
+        let info = doc.extend_lazy(100, false, &cancel).unwrap();
+        assert_eq!(info["lazy"]["complete"], true);
+        assert_eq!(doc.text(&[json!("tail")], true).unwrap(), "3");
+    }
+    #[test]
+    fn lazy_progress_reopens_extends_and_invalidates() {
+        let f = Fixture::new("json", "[1,2,3,4]");
+        let open = |name: &str| {
+            open_lazy(
+                f.path.to_str().unwrap(),
+                &f.dir,
+                &format!("123-456-{name}"),
+                1,
+                false,
+                true,
+                &AtomicBool::new(false),
+            )
+            .unwrap()
+            .0
+        };
+        let mut doc = open("first");
+        doc.extend_lazy(2, false, &AtomicBool::new(false)).unwrap();
+        drop(doc);
+        let mut doc = open("second");
+        assert_eq!(doc.records, 3);
+        doc.extend_lazy(1, false, &AtomicBool::new(false)).unwrap();
+        assert_eq!(doc.text(&[json!(3)], true).unwrap(), "4");
+        drop(doc);
+        fs::write(&f.path, "[9,8,7,6]").unwrap();
+        let mut doc = open("third");
+        assert_eq!(doc.records, 1);
+        assert_eq!(doc.text(&[json!(0)], true).unwrap(), "9");
+    }
     #[test]
     fn moved_generation_reopens_without_reindexing() {
         use crate::cache_directory;

@@ -69,7 +69,7 @@ const indexRequest = (op, id, args = {}, path = null) => invokeDocument('indexed
 const indexId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
   byte => byte.toString(16).padStart(2, '0')).join('');
 export const statNativeFile = path => indexRequest('stat', indexId(), {}, path);
-export async function openIndexedFile(file, { signal, progress = () => {}, verifying = () => {}, wrap, strict, reuse = true, verifyFirst = false }) {
+export async function openIndexedFile(file, { signal, progress = () => {}, verifying = () => {}, wrap, strict, reuse = true, verifyFirst = false, lazyPage }) {
   const id = indexId();
   signal.throwIfAborted();
   const unlisten = await listen('index-progress', event => {
@@ -84,7 +84,7 @@ export async function openIndexedFile(file, { signal, progress = () => {}, verif
   let opening;
   try {
     signal.throwIfAborted();
-    opening = indexRequest('open', id, { wrap, strict, reuse, verifyFirst }, file.path);
+    opening = indexRequest('open', id, { wrap, strict, reuse, verifyFirst, ...(lazyPage ? {lazyPage} : {}) }, file.path);
     signal.addEventListener('abort', cancel, { once: true });
     const info = await opening;
     if (signal.aborted) { await indexRequest('close', id); signal.throwIfAborted(); }

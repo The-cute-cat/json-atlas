@@ -465,7 +465,7 @@ impl LineIndex {
         }
     }
     fn tags(&mut self, start: u64, count: u64) -> Result<Vec<u64>> {
-        if start > self.records || count > self.records - start || count > 100 {
+        if start > self.records || count > self.records - start || count > super::MAX_PAGE_ITEMS {
             return Err(NativeError::localized(
                 "Invalid record range",
                 "无效的记录范围",

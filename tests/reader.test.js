@@ -1937,6 +1937,28 @@ test('session restoration keeps per-file IDE and design modes and restores the I
   assert.equal(restarted.api.state().doc.ideFolds.has(1),true);
 });
 
+test('page size changes keep the current record in view and persist valid sizes', async () => {
+  const {api,elements,flush,storage} = reader();
+  const text = JSON.stringify(Array.from({length:3010}, (_, i) => i));
+  const doc = api.buildDoc(text,'paged.json',text.length);
+  api.add(doc); api.activateDoc(doc.id);
+  await flush();
+  const tree = elements.get('tree');
+  await api.expandOne(tree.firstElementChild,undefined,3000);
+  elements.get('settingsBtn').click();
+  elements.get('settingsNav6').click();
+  const input = elements.get('optItemsPerPage');
+  for(const size of [37, 0, 1001, 1.5]){
+    input.valueAsNumber = size;
+    input.listeners.get('change')();
+    assert.equal(input.value,'37');
+  }
+  elements.get('settingsClose').click();
+  await flush();
+  assert.equal(tree.firstElementChild._pageStart,2997);
+  assert.equal(JSON.parse(storage.get('json-atlas_settings_v1')).itemsPerPage,37);
+});
+
 test('tree sessions restore the visible page even when no child branch is expanded', async () => {
   const storage = new Map([['json-atlas_settings_v1', JSON.stringify({reopenLast:true})]]);
   const {api,elements,flush} = reader(storage);
@@ -2063,6 +2085,83 @@ test('a skipped or unmeasurable canvas still offers to bring content into view',
   api.syncCanvasLocation();
   assert.equal(elements.get('resetViewBtn').textContent, '移回视图');
   assert.match(elements.get('canvasDirectionStatus').textContent, /视野内未显示内容/);
+});
+
+test('lazy nested navigation opens the pending branch and searches the newly selected page', async () => {
+  let count = 2;
+  const memory = () => new MemoryDataSource({body:{data:['old','old','new','new','last'].slice(0,count)}});
+  const info = () => ({root:memory().getRoot(),kind:'json',records:1,lazy:{bytes:count,complete:false,
+    pending:{path:['body','data'],count}}});
+  const indexed = new IndexedDataSource(async (op,_id,args) => {
+    if(op === 'page') return memory().getChildren(args.path,args);
+    if(op === 'extend'){count+=args.count;return info();}
+    throw Error(op);
+  },'nested-test',info());
+  const storage = new Map([['json-atlas_settings_v1',JSON.stringify({lazyMode:true,itemsPerPage:2})]]);
+  const {api,elements,flush} = reader(storage,{
+    statNativeFile:async path => ({path,name:'nested.json',size:70 * 1024 ** 2}),
+    openIndexedFile:async () => indexed
+  });
+  await api.loadFile({path:'D:/nested.json'});
+  await flush();
+  await elements.get('lazyNext').listeners.get('click')();
+  await flush();
+  const branch = elements.get('tree').querySelectorAll('.tree-node').find(node => node.dataset.path==='$.body.data');
+  assert.equal(branch._pageStart,2);
+  assert.equal(elements.get('lazyNumber').value,'2');
+  assert.deepEqual((await indexed.search('old')).hits,[]);
+  assert.equal((await indexed.search('new')).hits.length,2);
+});
+
+test('lazy navigation scans on demand and returns to indexed pages without extending', async () => {
+  let count = 2;
+  const rows = [1,2,3,4,5];
+  const memory = () => new MemoryDataSource(rows.slice(0,count));
+  const info = () => ({root:memory().getRoot(), kind:'json', records:count, lazy:{bytes:count,complete:count===5}});
+  const indexed = new IndexedDataSource(async (op, _id, args) => {
+    if(op === 'page') return memory().getChildren(args.path, args);
+    if(op === 'extend'){ count = Math.min(rows.length,count + args.count); return info(); }
+    throw Error(op);
+  }, 'lazy-test', info());
+  const storage = new Map([['json-atlas_settings_v1',JSON.stringify({lazyMode:true,itemsPerPage:2})]]);
+  const {api,elements,flush} = reader(storage,{
+    statNativeFile:async path => ({path,name:'paged.json',size:70 * 1024 ** 2}),
+    openIndexedFile:async (_,options) => {assert.equal(options.lazyPage,2);return indexed;}
+  });
+  await api.loadFile({path:'D:/paged.json'});
+  await flush();
+  assert.equal(elements.get('lazyDock').hidden,false);
+  assert.equal(count,2);
+  await elements.get('lazyNext').listeners.get('click')();
+  await flush();
+  assert.equal(count,4);
+  assert.equal(elements.get('tree').firstElementChild._pageStart,2);
+  const jump = elements.get('lazyJump');
+  const number = elements.get('lazyNumber');
+  assert.equal(jump.hidden,true);
+  number.valueAsNumber = 2;
+  number.listeners.get('input')();
+  assert.equal(jump.hidden,true);
+  elements.get('lazyNumber').valueAsNumber = 1;
+  number.listeners.get('input')();
+  assert.equal(jump.hidden,false);
+  await number.listeners.get('keydown')({key:'Enter',preventDefault(){}});
+  assert.equal(jump.hidden,true);
+  await flush();
+  assert.equal(count,4);
+  assert.equal(elements.get('tree').firstElementChild._pageStart,0);
+  elements.get('lazyNumber').valueAsNumber = 3;
+  number.listeners.get('input')();
+  assert.equal(jump.hidden,false);
+  elements.get('lazyJump').click();
+  assert.equal(jump.hidden,true);
+  assert.equal(count,4);
+  assert.equal(elements.get('lazyConfirm').hidden,false);
+  await elements.get('lazyConfirm').onclick();
+  await flush();
+  assert.equal(count,5);
+  assert.equal(elements.get('tree').firstElementChild._pageStart,4);
+  assert.equal(elements.get('lazyNext').disabled,true);
 });
 
 test('temporarily hiding an indexed array row keeps its page and other rows visible and searchable', async () => {

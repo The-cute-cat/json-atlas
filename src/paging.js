@@ -19,7 +19,7 @@ export function discardPagedTree(root) {
 }
 
 // Commit only the latest request; cancelled/replaced branches cannot reappear.
-export function pagedChildren(node, container, source, path, render, changed, firstArrayOnly = false, { onNavigate, onMount } = {}) {
+export function pagedChildren(node, container, source, path, render, changed, firstArrayOnly = false, { onNavigate, onMount, itemsPerPage = PAGE_SIZE, onPage } = {}) {
   let mountedStart = -1, generation = 0, controller = null;
   let pending = null, pendingKey, pendingOffset;
   let releasePage = null;
@@ -30,12 +30,13 @@ export function pagedChildren(node, container, source, path, render, changed, fi
     const button = document.createElement('button'); button.textContent = text; button.disabled = disabled;
     button.onclick = async e => {
       e.stopPropagation();
+      if(onPage) return onPage(offset);
       if(await show(undefined, offset)) onNavigate?.(container.children[0]);
     };
     return button;
   };
   const pageSize = () => source.paged === false && !compact && (node._childCount ?? 0) <= MAX_RENDERED_CHILDREN
-    ? MAX_RENDERED_CHILDREN : PAGE_SIZE;
+    ? MAX_RENDERED_CHILDREN : itemsPerPage;
   const show = (key, offset = Math.max(0, mountedStart), deferChange = false) => {
     if (pending && Object.is(key, pendingKey) && offset === pendingOffset) return pending;
     const request = ++generation;
@@ -72,17 +73,18 @@ export function pagedChildren(node, container, source, path, render, changed, fi
           const child = render(item);
           if (child) child._pageKey = item.key;
           if (child) children.push(child);
-          if(source.paged === false && page.items.length > 500 && index % 100 === 99) await new Promise(resolve => setTimeout(resolve, 0));
+          if(page.items.length > 500 && index % 100 === 99) await new Promise(resolve => setTimeout(resolve, 0));
         }
         const mountedCount = children.length;
-        if (page.total > limit) {
+        const more = onPage && !source.info.lazy.complete;
+        if (page.total > limit || more) {
           const {start, end, total} = page;
           const navigation = document.createElement('div');
           navigation.className = 'page-navigation';
           const previous = navButton(t('上一页'), start === 0, start - limit);
           const label = document.createElement('span');
-          label.textContent = `${start + 1}–${end} / ${total}`;
-          const next = navButton(t('加载更多'), end >= total, end);
+          label.textContent = `${start + 1}–${end} / ${total}${more ? '+' : ''}`;
+          const next = navButton(t('加载更多'), !more && end >= total, start + limit);
           navigation.append(previous, label, next);
           children.push(navigation);
         }
@@ -97,7 +99,7 @@ export function pagedChildren(node, container, source, path, render, changed, fi
         node._pageError = null;
         if (onMount) onMount(mountedCount === children.length ? children : children.slice(0, mountedCount));
         if (!deferChange) changed();
-        source.prefetchChildren?.(path, page, { firstArrayOnly, signal });
+        source.prefetchChildren?.(path, page, { firstArrayOnly, signal, limit });
         return true;
       } catch (error) {
         if (signal.aborted || request !== generation) return false;

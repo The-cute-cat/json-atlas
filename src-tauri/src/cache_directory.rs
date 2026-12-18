@@ -30,6 +30,16 @@ pub(crate) fn source_key(canonical: &Path) -> String {
     )
 }
 
+pub(crate) fn lazy_key(canonical: &Path) -> String {
+    format!(
+        "{:x}",
+        Sha256::new()
+            .chain_update(b"lazy-v1\0")
+            .chain_update(canonical.as_os_str().as_encoded_bytes())
+            .finalize()
+    )
+}
+
 pub(crate) fn managed_file(name: &str, retained: bool) -> bool {
     if retained && name == "current.json" {
         return true;
@@ -188,9 +198,10 @@ fn listed_keys(listed: &[String]) -> Result<HashSet<String>> {
                 }
                 Err(e) => return Err(error(e)),
             };
-            Ok(source_key(&canonical))
+            Ok([source_key(&canonical), lazy_key(&canonical)])
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()
+        .map(|pairs| pairs.into_iter().flatten().collect())
 }
 
 #[derive(serde::Deserialize)]

@@ -155,6 +155,19 @@ function fixture(value, cache = new PageCache(), searchBatch = false) {
   return { source: new IndexedDataSource(request, 'test-id', info, true, { cache }), calls, cache };
 }
 
+test('lazy searches stay inside the visible page and do not prefetch adjacent pages', async () => {
+  const {source,calls} = fixture([{v:'needle'}, {v:'needle'}, {v:'needle'}]);
+  source.info.lazy = {complete:false};
+  source.pageSize = 1;
+  source.pageStart = 1;
+  const page = await source.getChildren([], {offset:1,limit:1});
+  await source.prefetchChildren([],page,{limit:1});
+  assert.equal(calls.length,1);
+  assert.deepEqual((await source.search('needle')).hits,[[1,'v']]);
+  assert.ok(calls.every(c => c.op === 'page' && (c.args.path.length ? c.args.path[0] === 1 : c.args.offset === 1)));
+  source.dispose();
+});
+
 test('indexed adapter requests only pages and text explicitly requested by the reader', async () => {
   const { source, calls } = fixture({ rows: Array.from({ length: 205 }, (_, i) => ({ i })) });
   assert.equal(source.getRoot().childCount, 1); assert.equal(calls.length, 0);
@@ -162,7 +175,7 @@ test('indexed adapter requests only pages and text explicitly requested by the r
   assert.equal(page.start, 200); assert.equal(page.items.length, 5);
   assert.equal(await source.getText(['rows', 204, 'i']), '204');
   assert.deepEqual(calls.map(c => c.op), ['page', 'text']);
-  await assert.rejects(source.getChildren([], { limit: 101 }), /分页/);
+  await assert.rejects(source.getChildren([], { limit: 1001 }), /分页/);
   const abort = new AbortController(); abort.abort();
   await assert.rejects(source.getChildren([], { signal: abort.signal }), { name: 'AbortError' });
   source.dispose(); source.dispose(); assert.equal(calls.at(-1).op, 'close');

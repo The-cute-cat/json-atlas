@@ -104,6 +104,37 @@
     <aside id="fileRail" class="file-rail" aria-label="已打开的文件"></aside>
 
     <div class="canvas-area">
+      <aside id="lazyDock" hidden aria-label="索引导航">
+        <button id="lazyToggle" aria-expanded="false" aria-controls="lazyPanel">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+            <path d="M2 6 10 2l8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4"/>
+          </svg>
+          <span>懒加载</span>
+          <span id="lazySummary"></span>
+        </button>
+        <div id="lazyPanel" hidden>
+          <div id="lazyPath" hidden></div>
+          <div class="lazy-actions">
+            <span id="lazyProgress" role="status"></span>
+            <button id="lazyPrevious" aria-label="上一页" title="上一页"></button>
+            <div class="lazy-page-field">
+              <input id="lazyNumber" type="number" class="settings-number" min="1" step="1" required aria-label="跳转页码" />
+              <button id="lazyJump" type="button" aria-label="跳转" title="跳转" hidden>›</button>
+            </div>
+            <button id="lazyNext" aria-label="下一页" title="下一页"></button>
+          </div>
+          <progress id="lazyBar" aria-labelledby="lazyProgress lazyBytes" max="1" value="0"></progress>
+          <div class="lazy-footer">
+            <button id="lazyFinish" aria-label="建立完整索引" title="建立完整索引">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><ellipse cx="9" cy="5" rx="6.5" ry="2.6"/><path d="M2.5 5v10c0 1.4 2.9 2.6 6.5 2.6M15.5 5v4M2.5 10c0 1.4 2.9 2.6 6.5 2.6M12 15l2 2 4-5"/></svg>
+            </button>
+            <span id="lazyBytes"></span>
+          </div>
+          <div id="lazyNotice" role="status" hidden></div>
+          <button id="lazyConfirm" hidden>继续索引并跳转</button>
+          <button id="lazyCancel" hidden>取消</button>
+        </div>
+      </aside>
       <section id="ideView" class="ide-view" tabindex="0" aria-label="JSON 代码编辑器" hidden>
         <div class="ide-editor"><div id="ideHighlight"><div id="ideLines"></div></div><textarea id="ideInput" aria-label="JSON 文档内容" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea></div>
       </section>
@@ -652,6 +683,21 @@
           </section>
           <section class="settings-group">
             <h3 class="settings-group-title">大文件</h3>
+            <div class="settings-row" id="lazyModeRow" hidden>
+              <div><label class="s-label" for="optLazyMode">大文件阅读模式</label>
+                <div class="s-hint">下次打开大文件时生效。懒加载按顶层项目或 JSONL 记录分批建立索引，仅搜索当前页。</div></div>
+              <select id="optLazyMode"><option value="full">完整索引</option><option value="lazy">懒加载</option></select>
+            </div>
+            <div class="settings-row" id="keepLazyRow" hidden>
+              <div><label class="s-label" for="optKeepLazy">保留懒加载索引</label>
+                <div class="s-hint">智能重建时保存进度。下次打开文件会先核验已扫描部分，索引缓存清理规则仍然生效。</div></div>
+              <label class="switch"><input type="checkbox" id="optKeepLazy" checked /><span class="slider"></span></label>
+            </div>
+            <div class="settings-row">
+              <div><label class="s-label" for="optItemsPerPage">每页显示项数</label>
+                <div class="s-hint" id="itemsPerPageHint">用于树形视图中需要分页的分支。可设为 1～1000，默认 100。</div></div>
+              <input class="settings-number" id="optItemsPerPage" type="number" min="1" max="1000" step="1" value="100" aria-describedby="itemsPerPageHint" />
+            </div>
             <div class="settings-row">
               <div>
                 <label class="s-label" for="optLargeFileThreshold">大文件处理阈值</label>

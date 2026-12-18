@@ -21,6 +21,8 @@ use std::{
 // 8192 compact records or 4096 wide records: both fit without division per node.
 const INDEX_BLOCK: usize = 192 * 1024;
 const PREVIEW: u64 = 8192;
+#[path = "lazy_index.rs"]
+mod lazy;
 const TEXT_LIMIT: u64 = 8 * 1024 * 1024;
 #[cfg(test)]
 #[path = "indexed_bench.rs"]
@@ -166,7 +168,7 @@ impl IndexState {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct Node {
     start: u64,
     end: u64,
@@ -320,6 +322,8 @@ impl Node {
         })
     }
 }
+const MAX_PAGE_ITEMS: u64 = 1000;
+
 fn index_width(source_size: u64) -> usize {
     // A valid JSON has fewer nodes than bytes, including the one-past sentinel.
     if source_size < u32::MAX as u64 {
@@ -731,6 +735,7 @@ impl Scanner<'_> {
 }
 
 pub struct Indexed {
+    lazy: Option<lazy::Cursor>,
     owned: bool,
     cache: Option<cache::Session>,
     invalidated: bool,
@@ -769,6 +774,9 @@ impl Drop for Indexed {
         }
         if !self.owned {
             return;
+        }
+        if self.lazy.take().is_some() {
+            let _ = std::fs::remove_file(self.index_path.with_extension("nodes"));
         }
         self.jsonl.take();
         self.index.take();
@@ -835,6 +843,7 @@ impl Indexed {
         let meta = source.metadata().map_err(err)?;
         Ok(Self {
             owned: true,
+            lazy: None,
             cache: None,
             invalidated: false,
             source_path: PathBuf::from(path),
@@ -864,6 +873,12 @@ impl Indexed {
         })
     }
     pub fn search_copy(&self) -> Result<Self> {
+        if self.lazy.is_some() {
+            return Err(NativeError::localized(
+                "Search the current page only",
+                "懒加载仅支持搜索当前页",
+            ));
+        }
         self.check()?;
         let open_optional = |file: &Option<File>, path: &Path| -> Result<Option<File>> {
             file.as_ref()
@@ -872,6 +887,7 @@ impl Indexed {
         };
         let copy = Self {
             owned: false,
+            lazy: None,
             cache: None,
             invalidated: false,
             source_path: self.source_path.clone(),
@@ -983,8 +999,25 @@ impl Indexed {
         Ok(())
     }
     fn node(&mut self, id: u64) -> Result<Node> {
+        if let Some(cursor) = self.lazy.as_ref().filter(|_| id == 0) {
+            return Ok(Node {
+                kind: cursor.kind,
+                count: self.records,
+                end: cursor.pos,
+                next: cursor.nodes,
+                ..Default::default()
+            });
+        }
+        let pending = self
+            .lazy
+            .as_ref()
+            .map(|c| c.stack.as_slice())
+            .unwrap_or_default();
+        if let Some((_, node)) = pending.iter().find(|(open, _)| *open == id) {
+            return Ok(*node);
+        }
         let mut node = Node::read(self.index.as_mut().unwrap(), &mut self.node_buffer, id)?;
-        if node.count > 100 {
+        if node.count > 100 && pending.first().is_none_or(|(first, _)| id < *first) {
             node.children = self.branch(id)?.children + 1;
         }
         Ok(node)
@@ -1121,11 +1154,17 @@ impl Indexed {
         Ok(())
     }
     fn child_ids(&mut self, id: u64, parent: Node, start: u64, count: u64) -> Result<Vec<u64>> {
-        if start > parent.count || count > parent.count - start || count > 100 {
+        if start > parent.count || count > parent.count - start || count > MAX_PAGE_ITEMS {
             return Err(NativeError::localized(
                 "Invalid child node range",
                 "无效的子节点范围",
             ));
+        }
+        if let Some(cursor) = self.lazy.as_mut().filter(|_| id == 0) {
+            cursor.ids.seek(SeekFrom::Start(start * 8)).map_err(err)?;
+            let mut bytes = vec![0; count as usize * 8];
+            cursor.ids.read_exact(&mut bytes).map_err(err)?;
+            return Ok(bytes.chunks_exact(8).map(read_word).collect());
         }
         if parent.children != 0 {
             let table = self.children.as_mut().ok_or_else(|| {
@@ -1167,7 +1206,7 @@ impl Indexed {
         serde_json::from_slice(&self.bytes(n.ks, n.ke, 64 * 1024)?).map_err(err)
     }
     fn root_id(&self, wrap: bool) -> u64 {
-        if self.kind == "jsonl" && (self.records == 1 || !wrap) {
+        if self.lazy.is_none() && self.kind == "jsonl" && (self.records == 1 || !wrap) {
             1
         } else {
             self.root
@@ -1218,7 +1257,7 @@ impl Indexed {
             position = left;
             base = Some(offset);
         } else {
-            small = self.child_ids(id, parent, 0, parent.count)?;
+            small = self.child_ids(id, parent, 0, parent.count.min(MAX_PAGE_ITEMS))?;
         }
         let mut found = None;
         while position < parent.count {
@@ -1232,7 +1271,16 @@ impl Indexed {
                 }
                 (ordinal, self.child_ids(id, parent, ordinal, 1)?[0])
             } else {
-                (position, small[position as usize])
+                let slot = position % MAX_PAGE_ITEMS;
+                if slot == 0 && position > 0 {
+                    small = self.child_ids(
+                        id,
+                        parent,
+                        position,
+                        (parent.count - position).min(MAX_PAGE_ITEMS),
+                    )?;
+                }
+                (position, small[slot as usize])
             };
             let node = self.node(child)?;
             // Hashes narrow candidates only. Decoded key equality is authoritative.
@@ -1313,6 +1361,7 @@ impl Indexed {
         let bytes = files.into_iter().flatten().try_fold(0u64, |total, file| {
             Some(total.saturating_add(file.metadata().ok()?.len()))
         })?;
+        let bytes = bytes + self.lazy.as_ref().map_or(0, |_| self.records * 8);
         let long = self.jsonl.as_ref().and_then(|lines| lines.long.as_ref());
         Some(bytes.saturating_add(match long {
             Some(index) => index.index_file_bytes()?,
@@ -1346,9 +1395,27 @@ impl Indexed {
         } else {
             self.describe(self.root_id(wrap), &[])?
         };
-        Ok(
-            json!({"root":root,"kind":self.kind,"records":self.records,"badCount":self.bad,"commentCount":self.comments,"indexBytes":self.index_file_bytes(),"searchBatch":true,"nativeSearch":true}),
-        )
+        let mut info = json!({"root":root,"kind":self.kind,"records":self.records,"badCount":self.bad,"commentCount":self.comments,"indexBytes":self.index_file_bytes(),"searchBatch":true,"nativeSearch":self.lazy.is_none()});
+        if let Some(cursor) = &self.lazy {
+            let mut kind = cursor.kind;
+            let mut count = self.records;
+            let stack = cursor.stack.clone();
+            info["lazy"] = json!({"bytes":cursor.pos,"complete":cursor.done});
+            let mut path = Vec::new();
+            for (_, node) in stack {
+                path.push(if kind == 2 {
+                    json!(count - 1)
+                } else {
+                    self.key(node)?
+                });
+                kind = node.kind;
+                count = node.count;
+            }
+            if !path.is_empty() {
+                info["lazy"]["pending"] = json!({"path":path,"count":count});
+            }
+        }
+        Ok(info)
     }
     pub fn search_pages(&mut self, paths: &[Vec<Value>], wrap: bool) -> Result<Value> {
         if paths.is_empty() || paths.len() > 8 {
@@ -1394,7 +1461,7 @@ impl Indexed {
         wrap: bool,
     ) -> Result<Value> {
         self.check()?;
-        if !(1..=100).contains(&limit) {
+        if !(1..=MAX_PAGE_ITEMS).contains(&limit) {
             return Err(NativeError::localized(
                 "Invalid pagination parameters",
                 "无效的分页参数",
@@ -1450,6 +1517,12 @@ impl Indexed {
     }
     pub fn text(&mut self, path: &[Value], wrap: bool) -> Result<String> {
         self.check()?;
+        if path.is_empty() && self.lazy.as_ref().is_some_and(|c| !c.done) {
+            return Err(NativeError::localized(
+                "Finish indexing before copying the root",
+                "请完成索引后再复制根节点",
+            ));
+        }
         if let Some(lines) = self.jsonl.as_mut() {
             let text = lines.text(path, wrap)?;
             self.check()?;
@@ -1457,6 +1530,16 @@ impl Indexed {
         }
         let id = self.resolve(path, wrap)?;
         let n = self.node(id)?;
+        if self
+            .lazy
+            .as_ref()
+            .is_some_and(|c| c.stack.iter().any(|(open, _)| *open == id))
+        {
+            return Err(NativeError::localized(
+                "Finish indexing this branch before copying it",
+                "请完成此分支的索引后再复制",
+            ));
+        }
         if self.kind == "jsonl" && id == 0 {
             let mut text = String::from("[");
             let mut child = 1;
@@ -1519,6 +1602,93 @@ mod tests {
         drop(d);
         assert!(!i.exists());
         std::fs::remove_file(p).unwrap();
+    }
+    #[test]
+    fn lazy_first_page_does_not_parse_a_large_unread_tail() {
+        let prefix = format!(
+            "[{},",
+            (0..100)
+                .map(|n| n.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let (p, i) = fixture(prefix.as_bytes(), "json");
+        let mut tail = OpenOptions::new().append(true).open(&p).unwrap();
+        let block = b"100,".repeat(256 * 1024);
+        for _ in 0..128 {
+            tail.write_all(&block).unwrap();
+        }
+        tail.write_all(b"101]").unwrap();
+        drop(tail);
+        let cancel = AtomicBool::new(false);
+        let (mut d, info) =
+            Indexed::open_lazy(p.to_str().unwrap(), i, 100, false, &cancel).unwrap();
+        assert_eq!(info["lazy"]["bytes"], prefix.len());
+        assert_eq!(info["records"], 100);
+        assert!(d.index_file_bytes().unwrap() < 8192);
+        let second = d.extend_lazy(100, false, &cancel).unwrap();
+        assert_eq!(second["lazy"]["bytes"], prefix.len() + 400);
+        assert_eq!(second["records"], 200);
+        assert_eq!(d.text(&[json!(99)], true).unwrap(), "99");
+        drop(d);
+        std::fs::remove_file(p).unwrap();
+    }
+    #[test]
+    fn lazy_pages_stop_resume_and_keep_prior_records() {
+        let cancel = AtomicBool::new(false);
+        for (text, ext) in [
+            (r#"[{"a":1},{"b":2},{"c":3}]"#, "json"),
+            ("{\"a\":1}\nbad\n{\"b\":2}\n{\"c\":3}", "jsonl"),
+        ] {
+            let (p, i) = fixture(text.as_bytes(), ext);
+            let (mut d, info) =
+                Indexed::open_lazy(p.to_str().unwrap(), i.clone(), 1, false, &cancel).unwrap();
+            assert_eq!(info["records"], 1);
+            assert_eq!(info["lazy"]["complete"], false);
+            assert_eq!(d.text(&[json!(0), json!("a")], true).unwrap(), "1");
+            cancel.store(true, Ordering::Relaxed);
+            assert!(d.extend_lazy(1, false, &cancel).is_err());
+            cancel.store(false, Ordering::Relaxed);
+            let info = d.extend_lazy(2, false, &cancel).unwrap();
+            assert_eq!(info["records"], 3);
+            assert_eq!(info["lazy"]["complete"], true);
+            assert_eq!(d.text(&[json!(0), json!("a")], true).unwrap(), "1");
+            assert_eq!(d.text(&[json!(2), json!("c")], true).unwrap(), "3");
+            drop(d);
+            assert!(!i.with_extension("nodes").exists());
+            std::fs::remove_file(p).unwrap();
+        }
+        let (p, i) = fixture(b"[1,2,invalid]", "json");
+        let (mut d, _) = Indexed::open_lazy(p.to_str().unwrap(), i, 2, false, &cancel).unwrap();
+        assert!(d.extend_lazy(1, false, &cancel).is_err());
+        assert_eq!(d.text(&[json!(1)], true).unwrap(), "2");
+        drop(d);
+        std::fs::remove_file(p).unwrap();
+    }
+    #[test]
+    fn custom_page_sizes_cover_json_and_lines() {
+        let rows = (0..1003)
+            .map(|i| format!(r#"{{"n":{i}}}"#))
+            .collect::<Vec<_>>();
+        for (ext, text) in [
+            ("json", format!("[{}]", rows.join(","))),
+            ("jsonl", rows.join("\n")),
+        ] {
+            run(text.as_bytes(), ext, |d| {
+                let first = d.page(&[], 0, None, 1000, false, true).unwrap();
+                assert_eq!(first["items"].as_array().unwrap().len(), 1000);
+                let last = d
+                    .page(&[], 0, Some(&json!(1002)), 1000, false, true)
+                    .unwrap();
+                assert_eq!(last["start"], 1000);
+                assert_eq!(last["items"].as_array().unwrap().len(), 3);
+                assert_eq!(
+                    d.page(&[], 817, None, 1, false, true).unwrap()["start"],
+                    817
+                );
+                assert!(d.page(&[], 0, None, 1001, false, true).is_err());
+            });
+        }
     }
     #[test]
     fn nested_pages_and_text() {

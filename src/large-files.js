@@ -84,6 +84,23 @@ export class IndexedDataSource {
   matches(value) { return !this.#closed && value === this; }
   getRoot() { this.#check(); return this.#root; }
   verifyIndex() { return this.#call('verify', {}); }
+  pageStart = 0;
+  branchStarts = new Map();
+  pageSize = PAGE_SIZE;
+  async extendPage(count, strict, signal) {
+    if (!this.info.lazy || this.info.lazy.complete) return;
+    signal.throwIfAborted();
+    const cancel = () => this.#request('searchCancel', this.#id, {searchId:'lazy-page'}).catch(console.error);
+    signal.addEventListener('abort', cancel, {once:true});
+    try {
+      const info = await this.#call('extend', {count, strict});
+      this.#version++;
+      this.#cache.deleteOwner(this.#owner);
+      this.#inflight.clear();
+      this.#root = info.root;
+      this.info = info;
+    } finally { signal.removeEventListener('abort', cancel); }
+  }
   async #call(op, args, signal) {
     this.#check(signal);
     const result = await this.#request(op, this.#id, { ...args, wrap: args.wrap ?? this.wrap });
@@ -104,7 +121,7 @@ export class IndexedDataSource {
   }
   async getChildren(path, { offset = 0, key, limit = PAGE_SIZE, firstArrayOnly = false, signal, cache = true } = {}) {
     this.#check(signal);
-    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > PAGE_SIZE) {
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000) {
       throw new Error(t('无效的分页参数'));
     }
     const version = this.#version, group = this.#group(path, limit, firstArrayOnly);
@@ -143,12 +160,12 @@ export class IndexedDataSource {
     this.#cache.put(this.#owner, group, page);
     return this.#cache.retain(this.#owner, group, page.start);
   }
-  async prefetchChildren(path, page, { firstArrayOnly = false, signal } = {}) {
-    if (this.#closed || signal?.aborted || this.#prefetching || firstArrayOnly || page.end >= page.total) return;
+  async prefetchChildren(path, page, { firstArrayOnly = false, signal, limit = PAGE_SIZE } = {}) {
+    if (this.info.lazy || this.#closed || signal?.aborted || this.#prefetching || firstArrayOnly || page.end >= page.total) return;
     const { bytes, budget } = this.#cache.stats;
     if (budget - bytes < 256 * 1024) return;
     this.#prefetching = true;
-    try { await this.getChildren(path, { offset: page.end, firstArrayOnly, signal, cache: 'prefetch' }); }
+    try { await this.getChildren(path, { offset: page.end, firstArrayOnly, signal, limit, cache: 'prefetch' }); }
     catch { /* Speculative I/O must never replace a successfully mounted page. */ }
     finally { this.#prefetching = false; }
   }
@@ -217,7 +234,7 @@ export class IndexedDataSource {
       const pathKey = JSON.stringify(frame.node.path), saved = batches.get(pathKey);
       if (saved) { batches.delete(pathKey); return saved; }
       const parent = stack.at(-2);
-      if (this.info.searchBatch && frame.cursor === 0 && small(frame.node) && parent?.page) {
+      if (!this.info.lazy && this.info.searchBatch && frame.cursor === 0 && small(frame.node) && parent?.page) {
         const candidates = [frame.node];
         let items = frame.node.childCount;
         for (const node of parent.page.items.slice(parent.cursor - parent.page.start)) {
@@ -243,7 +260,8 @@ export class IndexedDataSource {
           }
         }
       }
-      const page = await this.getChildren(frame.node.path, { offset: frame.cursor, signal, cache: false });
+      const page = await this.getChildren(frame.node.path, { offset: frame.cursor, signal, cache: false,
+        ...(this.info.lazy ? {limit:this.pageSize} : {}) });
       this.#checkVersion(version, signal);
       return page;
     };
@@ -261,9 +279,11 @@ export class IndexedDataSource {
           hits.push(node.path);
         }
         if (!branch) { stack.pop(); continue; }
-        frame.cursor = 0; frame.page = null;
+        frame.cursor = this.info.lazy ? (node.path.length ? this.branchStarts.get(JSON.stringify(node.path)) || 0 : this.pageStart) : 0;
+        frame.end = this.info.lazy ? Math.min(node.childCount, frame.cursor + this.pageSize) : node.childCount;
+        frame.page = null;
       }
-      if (frame.cursor >= node.childCount) { stack.pop(); continue; }
+      if (frame.cursor >= frame.end) { stack.pop(); continue; }
       if (!frame.page || frame.cursor >= frame.page.end) {
         frame.page = await pageFor(frame);
         if (cancelled()) return null;

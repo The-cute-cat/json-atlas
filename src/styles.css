@@ -1943,6 +1943,88 @@ body:has(#fileRail.rail-menu-open) > .app-tooltip{display:none}
 }
 
 /* ---------- 浮动缩放胶囊（画布右下角，主视图 / 编辑器共用样式） ---------- */
+#lazyDock{
+  position:absolute;top:14px;right:16px;z-index:12;
+  width:258px;max-width:calc(100% - 32px);max-height:calc(100% - 28px);overflow:auto;
+  background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:18px;
+  box-shadow:0 2px 5px var(--border),var(--shadow);
+  -webkit-backdrop-filter:blur(24px) saturate(160%);backdrop-filter:blur(24px) saturate(160%);
+  font-size:13px;line-height:1.45;font-variant-numeric:tabular-nums;
+}
+#lazyDock button{
+  color:inherit;background:transparent;border:0;border-radius:10px;
+  padding:0;font:inherit;font-weight:500;cursor:pointer;
+  transition:background-color .15s,color .15s;
+}
+#lazyDock #lazyJump:enabled:hover{background:var(--hover)}
+#lazyDock button:enabled:active{filter:brightness(.93)}
+#lazyDock button:disabled{opacity:.4;cursor:default}
+#lazyDock button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#lazyDock #lazyToggle{
+  width:100%;display:flex;align-items:center;gap:6px;padding:8px 12px;
+  font-weight:600;white-space:nowrap;border-radius:inherit;
+}
+#lazyToggle svg{color:var(--accent);flex:none}
+#lazySummary{
+  margin-left:auto;padding-left:4px;overflow:hidden;text-overflow:ellipsis;
+  color:var(--muted);font-size:12px;font-weight:400;
+}
+#lazyToggle::after,#lazyPrevious::before,#lazyNext::before{
+  content:"";display:block;width:6px;height:6px;flex:none;
+  border:solid currentColor;border-width:0 1.6px 1.6px 0;
+}
+#lazyToggle::after{color:var(--muted);margin:-3px 1px 0 3px;transform:rotate(45deg)}
+#lazyToggle[aria-expanded=true]::after{transform:rotate(225deg);margin-top:3px}
+#lazyPanel{padding:0 12px 6px}
+#lazyPath{
+  font:12px/1.5 ui-monospace,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;color:var(--muted);margin-bottom:6px;
+}
+#lazyProgress{font-size:12px;font-weight:500;overflow-wrap:anywhere}
+.lazy-footer{display:grid;grid-template-columns:24px minmax(0,1fr) 24px;align-items:center;min-height:24px}
+#lazyBytes{grid-column:2;text-align:center;font-size:11.5px;color:var(--muted)}
+#lazyNotice{font-size:12px;color:var(--muted);margin:4px 0 8px}
+#lazyPanel svg{display:block;width:16px;height:16px;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;fill:none;pointer-events:none}
+#lazyBar{
+  appearance:none;display:block;width:100%;height:4px;margin:7px 0 4px;
+  background:var(--control);border:0;overflow:hidden;border-radius:4px;
+}
+#lazyBar::-webkit-progress-bar{background:var(--control)}
+#lazyBar::-webkit-progress-value{background:var(--accent);border-radius:4px}
+#lazyBar:not([value="0"])::-webkit-progress-value{min-width:4px}
+#lazyBar::-moz-progress-bar{background:var(--accent);border-radius:4px}
+.lazy-actions{
+  display:grid;grid-template-columns:1fr 24px minmax(54px,74px) 24px;gap:3px;align-items:center;
+}
+#lazyDock :is(#lazyPrevious,#lazyNext){display:grid;place-items:center;height:26px;border-radius:8px}
+#lazyPrevious::before{transform:rotate(135deg);margin-left:3px}
+#lazyNext::before{transform:rotate(-45deg);margin-right:3px}
+.lazy-page-field{
+  position:relative;display:flex;align-items:center;background:var(--control);border-radius:8px;height:26px;
+}
+.lazy-page-field:focus-within{box-shadow:inset 0 0 0 1px var(--accent),0 0 0 3px var(--accent-soft)}
+#lazyNumber{
+  min-width:0;flex:1;width:0;height:100%;padding:0 5px;border:0;outline:none;
+  background:transparent;text-align:center;font-size:13px;font-weight:500;
+}
+#lazyDock #lazyJump{
+  position:absolute;right:3px;top:3px;width:20px;height:20px;border-radius:50%;
+  color:var(--muted);background:var(--border);font-size:18px;line-height:18px;
+}
+.lazy-page-field:not(:hover) #lazyJump{display:none}
+.lazy-page-field:hover:has(#lazyJump:not([hidden])) #lazyNumber{padding-right:23px}
+#lazyDock :is(#lazyConfirm,#lazyCancel){width:100%;min-height:30px;padding:5px 8px;font-weight:500}
+#lazyDock #lazyFinish{color:var(--accent);padding:4px;border-radius:7px}
+#lazyDock #lazyFinish:hover{background:var(--accent-soft)}
+#lazyDock #lazyConfirm{background:var(--accent);color:var(--card)}
+#lazyDock #lazyCancel{background:var(--control)}
+#lazyDock #lazyConfirm:not([hidden]) + #lazyCancel{margin-top:6px}
+#lazyDock :is(#lazyPrevious,#lazyNext,#lazyCancel):enabled:hover{background:var(--hover)}
+#lazyDock :is(#lazyFinish,#lazyConfirm):enabled:hover{filter:brightness(.95)}
+@media(prefers-reduced-motion:no-preference){
+  #lazyPanel:not([hidden]){animation:lazy-reveal .16s ease-out}
+  @keyframes lazy-reveal{from{opacity:0;transform:translateY(-4px)}}
+}
 #zoomDock,.zoom-dock-inline{
   position:absolute;
   right:16px;

@@ -824,6 +824,7 @@ function resolveDoc(doc){
     if(settings.strictJsonl && info.kind === 'jsonl' && info.badCount + info.commentCount > 0){
       return { error: msg`严格模式下拒绝加载：${info.badCount + info.commentCount} 行不合规（含注释行）。可在设置中关闭严格模式后继续阅读。` };
     }
+    if(info.lazy) return {data:doc.source, rootLabel:'root', sub:t('懒加载 · 仅搜索当前页')};
     const wrap = doc.source.wrap && info.records > 1;
     return { data: doc.source, rootLabel: info.kind === 'jsonl'
       ? (wrap ? msg`${info.records} 条记录` : info.records === 1 ? t('单条记录') : t('首条记录')) : 'root',
@@ -923,7 +924,7 @@ function normalizeResidentLimit(value){
 
 function canReleaseDocument(doc){
   return doc.id !== activeDocId && !doc.unloaded && !doc.dirty && !doc.temporary &&
-    !doc.saving && !doc.indexRebuild && !doc.editHistory?.length && !doc.redoHistory?.length &&
+    !doc.saving && !doc.indexRebuild && !doc.lazyJob && !doc.editHistory?.length && !doc.redoHistory?.length &&
     (!selectedLoad?.key || selectedLoad.key !== docKey(doc)) &&
     !!((desktop && doc.path) || typeof doc.text === 'string');
 }
@@ -974,6 +975,161 @@ function releaseIdleDocuments(){
 }
 
 /* 激活某个文档：折算解析结果 → 铺到全局镜像 → 渲染 → 恢复它自己的阅读状态 */
+const lazyUI = Object.fromEntries(['Dock','Toggle','Summary','Panel','Path','Progress','Bytes','Bar','Notice','Number','Previous','Next','Jump','Finish','Confirm','Cancel']
+  .map(name => [name, document.getElementById('lazy' + name)]));
+
+function lazyScope(source){
+  const pending = source.info.lazy.pending;
+  if(pending && source.pageStart + settings.itemsPerPage >= source.info.records){
+    const start = source.branchStarts.get(JSON.stringify(pending.path)) || 0;
+    return {...pending, start};
+  }
+  return {path:[], count:source.info.records, start:source.pageStart};
+}
+
+function syncLazyDock(){
+  const doc = activeDoc(), source = doc?.source;
+  const lazy = !doc?.error && source?.info?.lazy;
+  lazyUI.Dock.hidden = !lazy;
+  if(!lazy) return;
+  const size = settings.itemsPerPage;
+  source.pageSize = size;
+  source.pageStart = Math.floor(source.pageStart / size) * size;
+  const scope = lazyScope(source);
+  if(scope.path.length && scope.start % size){
+    scope.start = Math.floor(scope.start / size) * size;
+    source.branchStarts.set(JSON.stringify(scope.path),scope.start);
+  }
+  const current = Math.floor(scope.start / size) + 1;
+  const pages = Math.max(1, Math.ceil(scope.count / size));
+  const busy = !!doc.lazyJob;
+  lazyUI.Summary.textContent = msg`第 ${current} 页 · 已索引 ${pages} 页`;
+  lazyUI.Path.hidden = !scope.path.length;
+  lazyUI.Path.textContent = scope.path.length ? encodePath(scope.path) : '';
+  lazyUI.Path.title = lazyUI.Path.textContent;
+  lazyUI.Progress.textContent = msg`已索引 ${scope.count} 项`;
+  lazyUI.Bytes.textContent = `${formatBytes(lazy.bytes)} / ${formatBytes(doc.size)}`;
+  lazyUI.Bar.value = lazy.bytes / Math.max(1,doc.size);
+  lazyUI.Notice.hidden = !busy;
+  lazyUI.Notice.textContent = busy ? t('正在建立索引…') : '';
+  lazyUI.Number.value = String(current);
+  lazyUI.Jump.hidden = true;
+  lazyUI.Confirm.hidden = true;
+  lazyUI.Number.disabled = lazyUI.Jump.disabled = busy;
+  lazyUI.Previous.disabled = busy || current <= 1;
+  lazyUI.Next.disabled = busy || (lazy.complete && current >= pages);
+  lazyUI.Cancel.hidden = !busy;
+  lazyUI.Finish.hidden = busy;
+}
+
+async function navigateLazy(offset, full = false, path = null, jump = false){
+  const doc = activeDoc(), source = doc?.source;
+  if(!source?.info?.lazy || doc.lazyJob || !Number.isSafeInteger(offset) || offset < 0) return;
+  const size = settings.itemsPerPage;
+  const controller = new AbortController();
+  const {signal} = controller;
+  doc.lazyJob = controller;
+  syncLazyDock();
+  try{
+    if(full){
+      const metadata = await statNativeFile(doc.path);
+      const replacement = await openIndexedFile(metadata, {
+        signal, wrap:settings.jsonlWrapArray !== false, strict:settings.strictJsonl,
+        reuse:settings.indexRebuild === 'smart', verifyFirst:true,
+        progress(bytes){ if(doc === activeDoc()) lazyUI.Bar.value = bytes / Math.max(1,metadata.size); }
+      });
+      if(signal.aborted || doc.source !== source || !docs.includes(doc)) return replacement.dispose();
+      if(doc === activeDoc()) snapshotDoc();
+      doc.source = replacement;
+      doc.size = metadata.size;
+      doc.kind = replacement.info.kind;
+      source.dispose();
+      scheduleIndexVerification(doc);
+    }else{
+      const pending = source.info.lazy.pending;
+      path ??= lazyScope(source).path;
+      if(!path.length && pending && offset >= source.info.records){
+        path = pending.path;
+        offset = pending.count;
+      }
+      let indexed = path.length ? pending.count : source.info.records;
+      // A page-size change can leave the requested page only partly populated.
+      // Never advance an unrelated nested branch when revisiting a parent.
+      const end = offset + size;
+      while(!source.info.lazy.complete && indexed < end && (path.length || !pending)){
+        await source.extendPage(Math.min(size, end - indexed), settings.strictJsonl, signal);
+        signal.throwIfAborted();
+        if(doc.source !== source || !docs.includes(doc)) return;
+        const next = source.info.lazy.pending;
+        if(doc === activeDoc()) syncLazyDock();
+        if(encodePath(next?.path || []) !== encodePath(path)){
+          if(jump && next) showToast(t('已在嵌套分支暂停，请先继续读取该分支'));
+          break;
+        }
+        indexed = next?.count ?? source.info.records;
+      }
+      const target = path.length ? source.info.records - 1 : Math.min(offset,source.info.records - 1);
+      source.pageStart = Math.floor(Math.max(0,target)/size)*size;
+      source.branchStarts.clear();
+      doc.openPaths = Array.from({length:path.length+1}, (_,i) => encodePath(path.slice(0,i)));
+      doc.pageOffsets = {$:source.pageStart};
+      if(path.length) doc.pageOffsets[encodePath(path)] = offset;
+      doc.view = doc.viewAnchor = null;
+      doc.searchQuery = '';
+    }
+    if(doc === activeDoc()) activateDoc(doc.id);
+  }catch(error){
+    if(!signal.aborted && doc === activeDoc()) showToast(error.message || String(error));
+  }finally{
+    delete doc.lazyJob;
+    syncLazyDock();
+  }
+}
+lazyUI.Toggle.addEventListener('click', () => {
+  lazyUI.Panel.hidden = !lazyUI.Panel.hidden;
+  lazyUI.Toggle.setAttribute('aria-expanded', String(!lazyUI.Panel.hidden));
+});
+lazyUI.Previous.addEventListener('click', () => navigateLazy(lazyScope(activeDoc().source).start - settings.itemsPerPage));
+lazyUI.Next.addEventListener('click', () => navigateLazy(lazyScope(activeDoc().source).start + settings.itemsPerPage));
+function jumpToLazyPage(){
+  if(lazyUI.Number.disabled) return;
+  lazyUI.Jump.hidden = true;
+  const page = lazyUI.Number.valueAsNumber;
+  const source = activeDoc().source;
+  const scope = lazyScope(source);
+  const offset = (page-1)*settings.itemsPerPage;
+  if(!Number.isInteger(page) || page < 1 || !Number.isSafeInteger(offset)) return showToast(t('请输入有效页码'));
+  if(offset < scope.count) return navigateLazy(offset);
+  if(source.info.lazy.complete) return showToast(t('已到文件末尾'));
+  lazyUI.Notice.hidden = false;
+  lazyUI.Notice.textContent = msg`跳到第 ${page} 页需要继续扫描文件，可随时取消。`;
+  lazyUI.Confirm.hidden = lazyUI.Cancel.hidden = false;
+  lazyUI.Finish.hidden = true;
+  lazyUI.Confirm.onclick = () => navigateLazy(offset,false,scope.path,true);
+}
+lazyUI.Jump.addEventListener('click', jumpToLazyPage);
+lazyUI.Number.addEventListener('input', () => {
+  const page = lazyUI.Number.valueAsNumber;
+  if(!lazyUI.Confirm.hidden){
+    const value = lazyUI.Number.value;
+    syncLazyDock();
+    lazyUI.Number.value = value;
+  }
+  const current = Math.floor(lazyScope(activeDoc().source).start / settings.itemsPerPage) + 1;
+  lazyUI.Jump.hidden = !Number.isSafeInteger(page) || page < 1 || page === current;
+});
+lazyUI.Number.addEventListener('keydown', event => {
+  if(event.key === 'Enter' && !event.isComposing){
+    event.preventDefault();
+    return jumpToLazyPage();
+  }
+});
+lazyUI.Finish.addEventListener('click', () => navigateLazy(0,true));
+lazyUI.Cancel.addEventListener('click', () => {
+  if(activeDoc()?.lazyJob) activeDoc().lazyJob.abort();
+  else syncLazyDock();
+});
+
 function activateDoc(id, designPath = null){
   const doc = docs.find(d => d.id === id);
   if(!doc) return;
@@ -1015,6 +1171,7 @@ function activateDoc(id, designPath = null){
   updateWindowTitle(doc.name);
 
   const r = resolveDoc(doc);
+  if(!previewHost) searchInput.placeholder = quickSearchInput.placeholder = doc.source?.info?.lazy ? t('仅搜索当前页…') : t('搜索键名或值…');
   doc.error = r.error || null;
   doc.sub = r.sub || '';
   if(r.data !== undefined){ doc.data = r.data; doc.rootLabel = r.rootLabel; }
@@ -1140,8 +1297,9 @@ async function closeFiles(entries){
   for(const job of pending) cancelFileLoad(job, false);
   for(const doc of closing){
     persistDraft(doc, true);
+    doc.lazyJob?.abort();
     doc.indexRebuild?.abort();
-    doc.source?.dispose({forget:true});
+    doc.source?.dispose({forget:!(doc.source.info?.lazy && settings.keepLazy && settings.indexRebuild === 'smart')});
   }
   docs = docs.filter(doc => !closingSet.has(doc));
   scheduleIndexCleanup();
@@ -1540,6 +1698,7 @@ function fileRailEntries(){
 }
 
 function renderRail(){
+  syncLazyDock();
   pendingRailRefresh = false;
   refreshMemoryStats();
   const retries = document.getElementById('interruptedLoadActions');
@@ -1961,7 +2120,8 @@ async function loadFile(file, sessions, job = null){
       loadingLabel.textContent = t('正在扫描文件 · ') + metadata.name;
       indexedSource = await openIndexedFile(metadata, {
         signal: controller.signal, wrap: settings.jsonlWrapArray !== false, strict: !!settings.strictJsonl,
-        reuse: settings.indexRebuild === 'smart',
+        lazyPage:settings.lazyMode ? settings.itemsPerPage : undefined,
+        reuse: settings.indexRebuild === 'smart' && (!settings.lazyMode || settings.keepLazy),
         verifyFirst: !settings.previewIndexVerification,
         verifying(){
           estimate.reset();
@@ -2189,7 +2349,7 @@ let indexVerification = Promise.resolve();
 const scheduledIndexHashes = new WeakSet();
 function scheduleIndexVerification(doc){
   const source = doc?.source;
-  if(!source?.indexed || scheduledIndexHashes.has(source)) return;
+  if(!source?.indexed || source.info.lazy || scheduledIndexHashes.has(source)) return;
   const pending = source.info.verificationPending;
   if(nativeRestore && !pending) return;
   scheduledIndexHashes.add(source);
@@ -2808,7 +2968,16 @@ function attachChildren(node, card, toggle, source, sourcePath, path){
     return createNode(item.arrayItem ? arrayIndexLabel(item.key) : String(item.key), item,
       childPath, false, item.arrayItem, source);
   }, () => { updateVirtualization(); scheduleOverflowSweep(); }, false, {
+    itemsPerPage: settings.itemsPerPage,
+    onPage: source.info?.lazy && (!path.length || encodePath(path) === encodePath(source.info.lazy.pending?.path || []))
+      ? offset => navigateLazy(offset,false,path) : undefined,
     onMount: doc?.source?.indexed ? mounted => {
+      if(source.info?.lazy && (!path.length || node._childCount > settings.itemsPerPage)){
+        if(!path.length) source.pageStart = node._pageStart;
+        else if(node._childCount > settings.itemsPerPage) source.branchStarts.set(JSON.stringify(path),node._pageStart);
+        source.pageSize = settings.itemsPerPage;
+        syncLazyDock();
+      }
       for(const child of mounted) pendingIndexedNodes.add(child);
     } : undefined,
     onNavigate: first => {
@@ -3037,6 +3206,10 @@ function createNode(key, descriptor, path, isRoot=false, isArrayItem=false, sour
     const badge = document.createElement('span');
     badge.className = 'badge';
     badge.textContent = untyped ? t('未指定类型') : `${descriptor.type === 'array' ? 'Array' : 'Object'} · ${descriptor.childCount}`;
+    if(source.info?.lazy?.complete === false){
+      const pending = encodePath(source.info.lazy.pending?.path || []);
+      if(isRoot || nodePath === pending || isPathPrefix(nodePath,pending,false)) badge.textContent += '+';
+    }
     card.appendChild(badge);
   }else{
     const text = document.createElement('span');
@@ -3800,6 +3973,9 @@ let settings = {
   askSaveOnClose: false,
   lowMemoryMode: false,
   idleReleaseMinutes: 0,
+  lazyMode: false,
+  keepLazy: true,
+  itemsPerPage: 100,
   indexIdleDays: 0,
   indexBudgetMiB: 0,
   residentFileLimit: 0,
@@ -3827,6 +4003,9 @@ try{
 }catch(_){}
 settings.largeFileThresholdMiB = normalizeThreshold(settings.largeFileThresholdMiB);
 settings.idleReleaseMinutes = normalizeIdleRelease(settings.idleReleaseMinutes);
+settings.lazyMode = settings.lazyMode === true;
+settings.keepLazy = settings.keepLazy !== false;
+settings.itemsPerPage = cleanupLimit(settings.itemsPerPage, 1000) || 100;
 settings.indexIdleDays = cleanupLimit(settings.indexIdleDays, 3650);
 settings.indexBudgetMiB = cleanupLimit(settings.indexBudgetMiB, 1048576);
 settings.residentFileLimit = normalizeResidentLimit(settings.residentFileLimit);
@@ -4132,7 +4311,19 @@ const optLargeFileThreshold = document.getElementById('optLargeFileThreshold');
 const optDesignLimit = document.getElementById('optDesignLimit');
 const optIndexRebuild = document.getElementById('optIndexRebuild');
 const optPreviewIndexVerification = document.getElementById('optPreviewIndexVerification');
+const optLazyMode = document.getElementById('optLazyMode');
+const optKeepLazy = document.getElementById('optKeepLazy');
+optKeepLazy.addEventListener('change', () => changeReadingSetting('keepLazy', optKeepLazy.checked));
+optLazyMode.addEventListener('change', () => {
+  changeReadingSetting('lazyMode', optLazyMode.value === 'lazy');
+  syncThresholdControl();
+});
 function syncThresholdControl(){
+  document.getElementById('lazyModeRow').hidden = !desktop;
+  optLazyMode.value = settings.lazyMode ? 'lazy' : 'full';
+  document.getElementById('keepLazyRow').hidden = !desktop || !settings.lazyMode;
+  optKeepLazy.checked = settings.keepLazy;
+  optKeepLazy.disabled = settings.indexRebuild !== 'smart';
   optLargeFileThreshold.value = String(settings.largeFileThresholdMiB);
   optDesignLimit.value = String(settings.designLimitMiB);
   optIndexRebuild.value = settings.indexRebuild;
@@ -4171,6 +4362,12 @@ optAskSaveOnClose.addEventListener('change', () => {
 });
 const optLowMemoryMode = document.getElementById('optLowMemoryMode');
 const optIdleRelease = document.getElementById('optIdleRelease');
+const optItemsPerPage = document.getElementById('optItemsPerPage');
+optItemsPerPage.addEventListener('change', () => {
+  const value = cleanupLimit(optItemsPerPage.valueAsNumber, 1000) || settings.itemsPerPage;
+  optItemsPerPage.value = String(value);
+  changeReadingSetting('itemsPerPage', value);
+});
 const optIndexIdleDays = document.getElementById('optIndexIdleDays');
 const optIndexBudgetMiB = document.getElementById('optIndexBudgetMiB');
 const optResidentFileLimit = document.getElementById('optResidentFileLimit');
@@ -4552,7 +4749,7 @@ const cleanCacheButton = document.getElementById('cleanIndexCache');
 const moveCacheButton = document.getElementById('moveIndexCache');
 
 function cacheCanMaintain(){
-  return !cacheMaintenance && !pickingCacheFolder && !fileLoads.length && !docs.some(doc => doc.indexRebuild);
+  return !cacheMaintenance && !pickingCacheFolder && !fileLoads.length && !docs.some(doc => doc.indexRebuild || doc.lazyJob);
 }
 
 function cleanupLimit(value, max){
@@ -4780,6 +4977,7 @@ function openSettings(){
   optAskSaveOnClose.checked = settings.askSaveOnClose;
   optLowMemoryMode.checked = settings.lowMemoryMode;
   optIdleRelease.value = String(settings.idleReleaseMinutes);
+  optItemsPerPage.value = String(settings.itemsPerPage);
   optIndexIdleDays.value = String(settings.indexIdleDays);
   optIndexBudgetMiB.value = String(settings.indexBudgetMiB);
   optResidentFileLimit.value = String(settings.residentFileLimit);
@@ -4825,7 +5023,7 @@ function flushReadingSettings(){
   const view = doc && viewChanged ? documentViewState(doc, false) : null;
   const jsonlChanged = doc?.kind === 'jsonl' && (imported || changed('jsonlWrapArray') || changed('strictJsonl'));
   const designLimitChanged = changed('designLimitMiB');
-  const rebuild = !!doc && (imported || jsonlChanged || (view && view.active !== ideActive) ||
+  const rebuild = !!doc && (imported || (!ideActive && changed('itemsPerPage')) || jsonlChanged || (view && view.active !== ideActive) ||
     (designLimitChanged && doc.design && !canDesign(doc)));
   if(rebuild && (imported || view)) doc.ideDraft = undefined;
 
@@ -5312,6 +5510,9 @@ settingsImportInput.addEventListener('change', () => {
         askSaveOnClose: s.askSaveOnClose === true,
         lowMemoryMode: s.lowMemoryMode === true,
         idleReleaseMinutes: normalizeIdleRelease(s.idleReleaseMinutes),
+        lazyMode: s.lazyMode === true,
+        keepLazy: s.keepLazy !== false,
+        itemsPerPage: cleanupLimit(s.itemsPerPage, 1000) || 100,
         indexIdleDays: cleanupLimit(s.indexIdleDays, 3650),
         indexBudgetMiB: cleanupLimit(s.indexBudgetMiB, 1048576),
         residentFileLimit: normalizeResidentLimit(s.residentFileLimit),
@@ -5690,7 +5891,7 @@ function createEditorNode(key, descriptor, path, isRoot=false, isArrayItem=false
 
     const ensureChildren = pagedChildren(node, children, source, descriptor.path, item =>
       createEditorNode(item.arrayItem ? arrayIndexLabel(item.key) : String(item.key), item,
-        path.concat(item.key), false, item.arrayItem, source), updateEditorVirtualization);
+        path.concat(item.key), false, item.arrayItem, source), updateEditorVirtualization, false, {itemsPerPage:settings.itemsPerPage});
 
     const toggleNode = e => {
       e.stopPropagation();
@@ -6981,7 +7182,7 @@ async function searchTree(query){
   matches = result.hits;
   searchTruncated = result.truncated;
   lastSearchSignature = JSON.stringify([query, searchOptions]);
-  if(!matches.length){ setSearchCount(t('无结果')); return; }
+  if(!matches.length){ setSearchCount(doc.source?.info?.lazy ? t('本页无结果') : t('无结果')); return; }
   nextMatchBtn.disabled = false;
   prevMatchBtn.disabled = false;
   await focusMatch(0);
