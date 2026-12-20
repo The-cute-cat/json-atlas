@@ -42,13 +42,13 @@ Cleanup removes expired indexes first, then the least recently used indexes unti
 ## Browse and search
 
 - Expand a branch and use its paging controls to reach later entries.
-- Search by key or value. Select a node and enable the scope button to limit the search to that branch. The result list shows up to 1,000 matches.
+- Search by key or value. Searching a numeric literal such as `1e21` also matches JSON numbers with the same value, even when stored with different text. Select a node and enable the scope button to limit the search to that branch. The result list shows up to 1,000 matches.
 - Long fields start with a preview. A single full-text read or copy has an 8 MiB limit.
 - Indexed JSON supports up to 128 levels of nesting and keys up to 64 KiB. Indexed files are read-only.
 
 ## Keep expanded trees responsive
 
-- **Expand in pages.** In-memory branches with more than 3,000 children and indexed branches use the configured page size. Other in-memory branches open in a single page. Use the controls at the end of a branch to replace its current page with another. Collapsing a branch releases its child nodes and cancels pending page requests.
+- **Expand in pages.** Set **Items per page** (1–1,000, default 100) under **Performance and memory** to change the page size for indexed branches and in-memory branches with more than 3,000 children. Other in-memory branches open in a single page. Use the controls at the end of a branch to replace its current page with another. Collapsing a branch releases its child nodes and cancels pending page requests.
 - **Draw near the viewport.** In memory mode, supported browsers can skip painting entire top-level branches outside the viewport while preserving their actual dimensions. In indexed mode, supported WebViews use a buffer around the viewport. Distant leaf cards can be replaced by same-size placeholders, and their page data can become eligible for cache eviction. Panning back or selecting a search match restores the card on demand.
 - **Limit bulk expansion.** **Expand all** or **Expand current page** walks the current pages of branches. Bulk expansion stops at about 5,000 mounted nodes. The last loaded page can take the count past this threshold. Choose **Trim distant nodes** to release distant unread nodes while preserving the reading area and its parent paths. Use the placeholder's restore button or search to reopen trimmed content.
 

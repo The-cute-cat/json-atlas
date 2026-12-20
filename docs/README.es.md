@@ -139,11 +139,15 @@ La barra de herramientas tiene un cuadro de búsqueda rápida. Pulsa Ctrl+F o el
 
 Primero haz clic en un nodo del árbol y luego activa `≡` para buscar solo en ese nodo y sus descendientes; cambiar de archivo o borrar la búsqueda sale del ámbito. Los campos ocultos siguen excluidos y se listan como máximo 1000 coincidencias.
 
+Buscar un literal numérico como `1e21` también coincide con los números JSON del mismo valor, aunque el texto guardado se escriba de otra forma. Las expresiones regulares y el contenido de las cadenas siguen coincidiendo por texto.
+
 ## Archivos grandes y límites conocidos
 
 Abre **View → Settings… → Rendimiento y memoria → Umbral para archivos grandes** (64 MB por defecto). La aplicación de escritorio indexa en disco los archivos mayores y puede reutilizar un índice guardado tras reiniciar. Consulta la [guía de archivos grandes](guides/large-files.md) (en inglés) para opciones de umbral, reutilización de índices y ajustes de memoria.
 
-- **Expansión paginada.** Las ramas en memoria con más de 3000 hijos y las ramas indexadas muestran hasta 100 elementos por página; las demás ramas en memoria se abren en una sola página. La expansión masiva se detiene al llegar a unos 5000 nodos mostrados; recorta nodos lejanos o pliega ramas para continuar.
+- **Expansión paginada.** Las ramas indexadas y las ramas en memoria con más de 3000 hijos muestran 1–1000 elementos por página (100 por defecto), ajustable en **Performance and memory → Items per page**; las demás ramas en memoria se abren en una sola página. La expansión masiva se detiene al llegar a unos 5000 nodos mostrados; recorta nodos lejanos o pliega ramas para continuar.
+- **Carga diferida.** En **Performance and memory → Large-file reading mode**, elige **Lazy loading** para abrir un archivo grande con una sola página y seguir escaneando al pasar de página. Usa **Index navigation** para ver el progreso, saltar o crear un índice completo. La búsqueda solo cubre la página actual.
+- **Limpieza del índice en disco.** En **Performance and memory**, ajusta **Index idle days**, **Index disk budget (MiB)** o ambos para eliminar índices en disco sin usar (desactivado por defecto); los índices de archivos de la barra de archivos y los que están en uso se conservan.
 - **Renderizado según la vista:** los árboles grandes en memoria aplazan la maquetación y el dibujo de nodos fuera de pantalla; los árboles indexados sustituyen las hojas lejanas por marcadores del mismo tamaño y las restauran al volver o seleccionar un resultado de búsqueda.
 - La caché de páginas indexadas tiene un presupuesto fijo y prioriza las páginas visibles; cambiar la consulta o cerrar el documento cancela la búsqueda en segundo plano.
 - Los campos largos muestran una vista previa; una lectura o copia de texto completo se limita a 8 MiB (la búsqueda no está sujeta a este límite).

@@ -52,7 +52,7 @@ const english = {
   '按需绘制树形视图': 'Render the tree on demand',
   '宽分支分批展开。内存模式延后绘制大型树的屏外内容，索引模式可用等尺寸占位替换远处的叶子卡片，移回附近时再恢复。展开项过多时，可以精简远处未读节点。': 'Wide branches expand in batches. In-memory mode defers offscreen rendering in large trees. Indexed mode can replace distant leaf cards with same-size placeholders and restore them as you approach. When many branches are open, you can reduce distant unread nodes.',
   '桌面磁盘索引': 'Desktop disk indexing',
-  '超过阈值时切换到只读树形视图，磁盘索引每页读取 100 项。智能重建可复用已有索引，并在内容显示后校验文件。': 'Files above the threshold open in a read-only tree with 100 items per index page. Smart rebuild can reuse an existing index and validate the file after displaying its contents.',
+  '超过阈值时切换到只读树形视图，每页显示 1～1000 项，可开启懒加载按需扫描，也可自动清理闲置或超出预算的索引。智能重建可复用已有索引，并在内容显示后校验文件。': 'Files above the threshold open in a read-only tree with 1–1,000 items per page. You can enable lazy loading to scan on demand and clean up idle or over-budget indexes. Smart rebuild can reuse an existing index and validate the file after displaying its contents.',
   '按需载入文件标签': 'Load file tabs on demand',
   '小内存模式启动后先载入上次活动的文件，其余标签选中时再载入。后台文件可按闲置时间、载入上限或手动释放，保留标签和阅读位置。': 'Low-memory mode loads the last active file at startup and other tabs when selected. Unload background files by idle time, by the tab limit, or manually while keeping their tabs and reading positions.',
   '查看性能与内存设置原图': 'View the full-size Performance and Memory settings screenshot',

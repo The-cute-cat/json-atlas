@@ -139,11 +139,15 @@ Un champ de recherche rapide se trouve dans la barre d’outils. Appuyez sur Ctr
 
 Cliquez d’abord sur un nœud de l’arborescence, puis activez `≡` pour chercher uniquement dans ce nœud et ses descendants ; changer de fichier ou effacer la recherche quitte cette portée. Les champs masqués restent exclus et au plus 1 000 correspondances sont listées.
 
+Rechercher un littéral numérique comme `1e21` correspond aussi aux nombres JSON de même valeur, même si leur écriture diffère ; les expressions régulières et le contenu des chaînes restent comparés au texte.
+
 ## Fichiers volumineux et limites connues
 
 Ouvrez **View → Settings… → Performances et mémoire → Seuil des fichiers volumineux** (64 Mo par défaut). La version de bureau indexe sur disque les fichiers plus volumineux et peut réutiliser un index enregistré après redémarrage. Consultez le [guide des fichiers volumineux](guides/large-files.md) (en anglais) pour les options de seuil, la réutilisation des index et les réglages de mémoire.
 
-- **Développement paginé.** Les branches en mémoire de plus de 3 000 enfants et les branches indexées affichent jusqu’à 100 éléments par page ; les autres branches en mémoire s’ouvrent en une seule page. Le développement en masse s’interrompt vers 5 000 nœuds affichés ; élaguez les nœuds éloignés ou repliez des branches pour continuer.
+- **Développement paginé.** Les branches indexées et les branches en mémoire de plus de 3 000 enfants affichent 1 à 1 000 éléments par page (100 par défaut), réglable dans **Performance and memory → Items per page** ; les autres branches en mémoire s’ouvrent en une seule page. Le développement en masse s’interrompt vers 5 000 nœuds affichés ; élaguez les nœuds éloignés ou repliez des branches pour continuer.
+- **Chargement paresseux.** Dans **Performance and memory → Large-file reading mode**, choisissez **Lazy loading** pour ouvrir un fichier volumineux avec une seule page et continuer l’analyse au fil des pages. Utilisez **Index navigation** pour suivre la progression, sauter des pages ou créer un index complet. La recherche ne couvre que la page actuelle.
+- **Nettoyage de l’index disque.** Dans **Performance and memory**, définissez **Index idle days**, **Index disk budget (MiB)** ou les deux pour supprimer automatiquement les index disque inutilisés (désactivés par défaut) ; les index des fichiers de la barre de fichiers et les index en cours d’utilisation sont conservés.
 - **Rendu selon la zone visible :** les grandes arborescences en mémoire diffèrent la mise en page et le dessin des nœuds hors écran ; les arborescences indexées remplacent les feuilles éloignées par des espaces réservés de même taille et les restaurent au retour ou à la sélection d’un résultat de recherche.
 - Le cache de pages indexées a un budget fixe et privilégie les pages affichées ; changer la requête ou fermer le document annule la recherche en arrière-plan.
 - Les champs longs affichent un aperçu ; une lecture ou copie de texte intégral est limitée à 8 Mio (la recherche n’est pas soumise à cette limite).

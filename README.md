@@ -139,12 +139,15 @@ A quick search box sits on the toolbar. Press Ctrl+F or choose **View → Find�
 
 First click a node in the tree, then enable `≡` to search only that node and its descendants; switching files or clearing the search exits the scope. Hidden fields stay excluded, and at most 1,000 matches are listed.
 
+A plain search for a numeric literal such as `1e21` also matches JSON numbers with the same value, even when the stored text is written differently. Regex searches and string content still match by text.
+
 ## Large files and known limits
 
 Open **View → Settings… → Performance and memory → Large-file threshold** (default 64 MB). The desktop app indexes larger files on disk and can reuse a saved index after restart. See the [large-file guide](docs/guides/large-files.md) for threshold options, index reuse, and memory settings.
 
 - **Paged expansion.** Choose 1–1,000 items per page (default 100) for indexed branches and in-memory branches with more than 3,000 children. Other in-memory branches open in one page. Bulk expansion pauses at around 5,000 displayed nodes.
 - **Lazy loading.** Under **Performance and memory**, choose **Lazy loading** to start with one page of a large file. Use **Index navigation** to continue scanning, revisit pages, or build a full index. Search covers only the current page in lazy mode.
+- **Disk index cleanup.** Under **Performance and memory**, set **Index idle days**, **Index disk budget (MiB)**, or both to remove unused disk indexes automatically; both are off by default. Indexes for files in the file bar and indexes in use are kept.
 - **Viewport-aware rendering:** large in-memory trees defer layout and painting for off-screen nodes; indexed trees replace distant leaf cards with same-size placeholders and restore them as you pan back or select a search result.
 - The indexed page cache has a fixed budget and prioritizes displayed pages; changing the query or closing the document cancels background search.
 - Long fields show a preview; a single full-text read or copy is capped at 8 MiB (search is not subject to this limit).

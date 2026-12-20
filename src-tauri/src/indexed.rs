@@ -1164,7 +1164,13 @@ impl Indexed {
             cursor.ids.seek(SeekFrom::Start(start * 8)).map_err(err)?;
             let mut bytes = vec![0; count as usize * 8];
             cursor.ids.read_exact(&mut bytes).map_err(err)?;
-            return Ok(bytes.chunks_exact(8).map(read_word).collect());
+            return Ok(bytes
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .copied()
+                .map(u64::from_le_bytes)
+                .collect());
         }
         if parent.children != 0 {
             let table = self.children.as_mut().ok_or_else(|| {
